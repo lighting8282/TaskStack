@@ -6,7 +6,7 @@ Puts several apps under one taskbar button on Windows 10.
 
 Needs 64-bit Windows 10, version 1903 or later. There is nothing else to install, and it doesn't need administrator rights. It hasn't been tried on Windows 11.
 
-1. Download `TaskStack-1.0.0.zip` from this repository's **Releases** page and extract it.
+1. Download `TaskStack-1.1.0.zip` from this repository's **Releases** page and extract it.
 2. Run `TaskStack.exe`. It isn't signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
 3. It copies itself to `%LOCALAPPDATA%\TaskStack` and runs from there, so you can delete the download afterwards.
 
@@ -23,12 +23,12 @@ With **Stack open windows under this button** on:
 
 | Action on the group's button | Result |
 |---|---|
-| Click, nothing open | Panel of the group's apps |
-| Click, windows open | Windows' own preview list, or the window itself if there is one |
-| Shift-click or middle-click | Panel of the group's apps |
+| Click | Panel of the group's apps; pick an open one to switch to it. Click again to close it |
+| Point at it | Windows' own previews of the open windows |
+| Ctrl-click | Switches between the open windows |
 | Right-click | List of the apps, Open all, Edit group |
 
-With it off, a click always opens the panel and open windows keep their own buttons.
+With it off, a click also opens the panel, but open windows keep their own buttons.
 
 TaskStack keeps running next to the clock, because something has to notice new windows. **Quit and unstack windows** gives every window its own button back. Turn on **Start with Windows** to have stacking ready after you sign in; otherwise it starts the first time you click a group.
 
@@ -45,6 +45,7 @@ Either way the app keeps its name and any options its shortcut had.
 
 ## Limits
 
+- Opening the panel with a click while the group has open windows relies on how Windows 10 labels taskbar buttons, and on taskbar buttons being combined. Where that isn't so, the click switches windows as usual; shift-click still opens the panel.
 - Windows that run as administrator can't be stacked unless TaskStack does too. The group shows a note when this happens.
 - Apps are matched by their program file. Two shortcuts that run the same program (say, two PowerShell scripts) stack together.
 - If a launcher starts a separate program (a game launcher and its game), add the game too: open it, then pick it from **On your taskbar**.
@@ -69,3 +70,5 @@ The tests need at least three apps pinned to your taskbar. They run the real pro
 ## How stacking works
 
 The taskbar combines windows that share an *AppUserModelID*. TaskStack gives each group its own id, puts it on the pinned shortcut and sets it on the windows of the group's apps, remembering each window's original id so it can be restored.
+
+Clicking a button with open windows normally switches windows. To open the panel instead, TaskStack covers the button with an invisible window as the mouse button goes down. It only listens to the mouse while the pointer is on a taskbar.

@@ -132,7 +132,7 @@ namespace TaskStack
         }
 
         private void ShowStackNote() => StackNote.Text = Current.StackWindows
-            ? "Click the button to switch between open windows. Shift-click it to open another app from the group."
+            ? "Click the button to open an app or switch to one that\u2019s open. Point at it to see the open windows."
             : "Click the button to pick an app. Open windows keep their own taskbar buttons.";
 
         private void ShowIcon()

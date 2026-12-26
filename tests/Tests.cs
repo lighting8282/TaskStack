@@ -27,6 +27,7 @@ internal static partial class Tests
     {
         if (a.Length > 1 && a[0] == "--window") return DummyWindow(a);
         if (a.Length == 1 && a[0] == "--open-now") return OpenNow();
+        if (a.Length == 1 && a[0] == "--taskbar") return ReadTaskbar();
         var log = Path.Combine(Path.GetFullPath(a.Length > 0 ? a[0] : "test-output"), (a.Length > 1 ? a[1] : "all") + ".log");
         if (Environment.GetEnvironmentVariable("TASKSTACK_DESKTOP") == null)
         {
@@ -73,6 +74,7 @@ internal static partial class Tests
                 if (On("publishing")) Publishing();
                 if (On("screens")) Screens(desk);
                 if (On("moving")) Moving(desk);
+                if (On("clicks")) Clicks();
                 if (On("program")) EndToEnd(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }

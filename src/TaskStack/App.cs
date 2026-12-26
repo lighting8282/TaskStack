@@ -19,6 +19,8 @@ namespace TaskStack
         private FlyoutWindow _flyout;
         private string _lastFlyout;
         private DateTime _lastFlyoutClosed;
+        private int _flyoutClick; // which taskbar click opened the flyout; 0 if none did
+        private TaskbarClicks _clicks;
 
         public Config Config { get; private set; }
         public Stacker Stacker { get; private set; }
@@ -38,6 +40,7 @@ namespace TaskStack
         {
             Config = Store.Load();
             Stacker = new Stacker(Config);
+            WatchTaskbar(true);
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Open TaskStack", null, (s, e) => ShowManager(null));
             menu.Items.Add("Quit and unstack windows", null, (s, e) => Shutdown());
@@ -47,7 +50,7 @@ namespace TaskStack
                 Icon = new System.Drawing.Icon(GetResourceStream(new Uri("Assets/TaskStack.ico", UriKind.Relative)).Stream, Forms.SystemInformation.SmallIconSize),
             };
             _tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ShowManager(null); };
-            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); Stacker.Dispose(); };
+            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); _clicks.Dispose(); Stacker.Dispose(); };
             if (Store.LoadProblem != null) MessageBox.Show(Store.LoadProblem, "TaskStack");
             Run(args);
             RefreshIconsSoon();
@@ -95,7 +98,29 @@ namespace TaskStack
             RefreshIconsSoon();
         }
 
-        public void FlyoutClosed(Group g) { _lastFlyout = g.Id; _lastFlyoutClosed = DateTime.UtcNow; _flyout = null; }
+        public void FlyoutClosed(Group g)
+        {
+            _lastFlyout = g.Id; _lastFlyoutClosed = DateTime.UtcNow; _flyout = null;
+            _clicks?.Release(_flyoutClick);
+        }
+
+        internal TaskbarClicks WatchTaskbar(bool live)
+        {
+            _clicks = new TaskbarClicks((id, click) => Dispatcher.BeginInvoke((Action)(() => TaskbarClick(id, click))), live);
+            _clicks.Watch(Config.Groups);
+            return _clicks;
+        }
+
+        /// <summary>A left click on a group's button: open its panel, or close it if this button's is open.</summary>
+        private void TaskbarClick(string appId, int click)
+        {
+            if (_flyout != null && click == _flyoutClick) { _flyout.Dismiss(); return; }
+            _flyout?.Dismiss();
+            _lastFlyout = null; // this is a click of its own, not the tail end of closing the panel
+            var g = Config.Groups.FirstOrDefault(x => x.AppId == appId);
+            if (g != null) ShowFlyout(g);
+            if (_flyout == null) _clicks.Release(click); else _flyoutClick = click;
+        }
 
         /// <summary>Switches to the app if it's open, otherwise starts it.</summary>
         public void Open(Member m, bool newWindow)
@@ -128,7 +153,11 @@ namespace TaskStack
             }
         }
 
-        public void SaveConfig() => Store.Save(Config);
+        public void SaveConfig()
+        {
+            Store.Save(Config);
+            _clicks?.Watch(Config.Groups);
+        }
 
         /// <summary>Redraws the icons of groups whose programs were updated, once nothing else needs doing.</summary>
         private void RefreshIconsSoon() => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, (Action)RefreshIcons);
