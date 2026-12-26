@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>1.0.0</Version>
+    <AssemblyTitle>TaskStack</AssemblyTitle>
+    <Product>TaskStack</Product>
+    <Description>Stack several apps under one taskbar button</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\TaskStack.ico</ApplicationIcon>
+    <StartupObject>TaskStack.Program</StartupObject>
+    <!-- One self-contained exe: no .config or .pdb beside it. -->
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <DebugType>embedded</DebugType>
+    <!-- Keep the builder's own folder names out of the exe, and make builds repeatable. -->
+    <PathMap>$(MSBuildProjectDirectory)=/TaskStack</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\TaskStack.ico" />
+    <InternalsVisibleTo Include="TaskStack.Tests" />
+  </ItemGroup>
+</Project>

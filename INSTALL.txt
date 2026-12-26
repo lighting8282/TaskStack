@@ -1,0 +1,25 @@
+TaskStack 1.0.0
+Puts several apps under one taskbar button on Windows 10 (64-bit, version 1903 or later).
+
+INSTALL
+1. Extract this zip, then run TaskStack.exe.
+2. It isn't signed, so Windows may say it protected your PC.
+   Choose "More info", then "Run anyway".
+3. It copies itself to %LOCALAPPDATA%\TaskStack and runs from there,
+   so you can delete these files afterwards.
+
+MAKE A GROUP
+1. Choose "New group" and tick the apps you want.
+2. Name the group, then choose "Show shortcut".
+3. In the folder that opens, right-click the shortcut and choose "Pin to taskbar".
+4. Unpin the separate buttons you no longer need.
+
+Click the button to open the group's apps or switch between open windows.
+Shift-click it to open another app from the group.
+
+UPDATE
+Run the newer TaskStack.exe. Your groups are kept.
+
+REMOVE
+Turn off "Start with Windows", right-click the TaskStack icon next to the clock
+and quit, unpin the groups, then delete the folder %LOCALAPPDATA%\TaskStack.
