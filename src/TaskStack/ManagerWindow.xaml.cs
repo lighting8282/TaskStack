@@ -242,6 +242,13 @@ namespace TaskStack
             MembersChanged();
         }
 
+        /// <summary>A group was changed from outside this window.</summary>
+        public void Updated(Group g)
+        {
+            _groups.FirstOrDefault(r => r.Group == g)?.Refresh();
+            if (Current == g) { ShowIcon(); ShowApps(); ShowPinState(); }
+        }
+
         private void MembersChanged() { Changed(); ShowIcon(); ShowApps(); ShowPinState(); }
 
         private void OnAppButton(object s, RoutedEventArgs e)

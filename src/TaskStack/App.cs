@@ -107,8 +107,77 @@ namespace TaskStack
         internal TaskbarClicks WatchTaskbar(bool live)
         {
             _clicks = new TaskbarClicks((id, click) => Dispatcher.BeginInvoke((Action)(() => TaskbarClick(id, click))), live);
+            _clicks.Dragged = OnDrag;
             _clicks.Watch(Config.Groups);
             return _clicks;
+        }
+
+        // ---- right-dragging an app onto a group ----
+
+        private TaskbarDrag _nextDrag; // newest position not shown yet
+        private TaskbarButton _dragged;
+        private Member _dragApp;
+        private DragLabel _label;
+
+        private void OnDrag(TaskbarDrag d)
+        {
+            // The mouse can move faster than we draw; skip to the newest position.
+            if (d.State != DragState.Moving) Dispatcher.BeginInvoke((Action)(() => ShowDrag(d)));
+            else if (System.Threading.Interlocked.Exchange(ref _nextDrag, d) == null)
+                Dispatcher.BeginInvoke((Action)(() => ShowDrag(System.Threading.Interlocked.Exchange(ref _nextDrag, null))));
+        }
+
+        private void ShowDrag(TaskbarDrag d)
+        {
+            if (d.State == DragState.Cancelled) { EndDrag(0); return; }
+            if (_dragged != d.Button)
+            {
+                EndDrag(0);
+                _dragged = d.Button;
+                _dragApp = null;
+                _label = new DragLabel { Glyph = null, Text = "Drop on a group" };
+                _label.Show();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
+                {
+                    if (_dragged != d.Button) return;
+                    _dragApp = Catalog.FromButton(d.Button, Stacker.OriginalAppId);
+                    if (_dragApp != null) _label.Glyph = Icons.For(_dragApp, 48);
+                }));
+            }
+            var g = Config.Groups.FirstOrDefault(x => x.AppId == d.Target);
+            _label.Text = g == null ? "Drop on a group" : "Add to " + g.Name;
+            _label.MoveTo(d.At);
+            if (d.State != DragState.Dropped) return;
+            if (g == null) { EndDrag(0); return; }
+
+            var app = _dragApp ?? Catalog.FromButton(d.Button, Stacker.OriginalAppId);
+            if (app == null) _label.Text = "TaskStack can\u2019t tell which app that is. Right-click the group, choose Edit group, then Add apps.";
+            else if (!AddTo(g, app)) _label.Text = app.Name + " is already in " + g.Name + ".";
+            else
+            {
+                _label.Glyph = Icons.For(app, 48);
+                _label.Text = "Added " + app.Name + " to " + g.Name + "." + (Catalog.Pinned().Any(app.SameAs) ? " You can unpin its own button now." : "");
+            }
+            EndDrag(app == null ? 6000 : 3000);
+        }
+
+        /// <summary>Finishes the current drag, leaving its label up for a while to be read.</summary>
+        private void EndDrag(int ms)
+        {
+            if (_label != null) { if (ms == 0) _label.Close(); else _label.CloseAfter(ms); }
+            _label = null; _dragged = null;
+        }
+
+        /// <summary>Adds an app to a group and updates everything that shows it. False if it's there already.</summary>
+        public bool AddTo(Group g, Member m)
+        {
+            if (g.Members.Any(x => x.SameAs(m))) return false;
+            g.Members.Add(Catalog.Adopt(m));
+            SaveConfig();
+            _manager?.Updated(g);
+            // Drawing the group's new icon takes a moment; let the label appear first.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() => { Publish(g); Stacker.Refresh(); }));
+            return true;
         }
 
         /// <summary>A left click on a group's button: open its panel, or close it if this button's is open.</summary>

@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <AssemblyTitle>TaskStack</AssemblyTitle>
     <Product>TaskStack</Product>
     <Description>Stack several apps under one taskbar button</Description>

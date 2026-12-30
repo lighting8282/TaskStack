@@ -9,13 +9,27 @@ using Forms = System.Windows.Forms;
 namespace TaskStack
 {
     /// <summary>A button on one of the taskbars, in screen pixels.</summary>
-    internal sealed class TaskbarButton { public string AppId; public Native.RECT Rect; }
+    internal sealed class TaskbarButton { public string AppId, Name; public Native.RECT Rect; }
+
+    internal enum DragState { Moving, Dropped, Cancelled }
+
+    /// <summary>An app's button being dragged with the right mouse button.</summary>
+    internal sealed class TaskbarDrag
+    {
+        public TaskbarButton Button;
+        public Native.POINT At;
+        /// <summary>App id of the group under the pointer, or null.</summary>
+        public string Target;
+        public DragState State;
+    }
 
     /// <summary>
     /// Makes a plain left click on a group's button open its panel even while the group has open
     /// windows, when the taskbar would switch windows instead. As the mouse button goes down we put an
     /// invisible window over the taskbar button, so the click lands on us. That also earns us the right
-    /// to take the keyboard focus. Hovering, dragging and the other buttons still reach the taskbar.
+    /// to take the keyboard focus. Hovering, left-dragging and middle clicks still reach the taskbar.
+    /// Right presses on other apps' buttons are held the same way, so an app can be dragged onto a
+    /// group; if the button is let go without leaving the icon, the taskbar gets its right-click.
     /// The mouse is only listened to while the pointer is on a taskbar, never inside a game.
     /// </summary>
     internal sealed class TaskbarClicks : IDisposable
@@ -25,7 +39,8 @@ namespace TaskStack
         private readonly bool _watch;
         private readonly Native.MouseProc _hookProc; // must stay referenced while hooked
         private readonly ManualResetEvent _ready = new ManualResetEvent(false);
-        private volatile HashSet<string> _ids = new HashSet<string>();
+        private volatile HashSet<string> _ids = new HashSet<string>();  // groups that stack windows
+        private volatile HashSet<string> _all = new HashSet<string>();  // every group
         private Cover _cover;
         private IntPtr _hook;
 
@@ -40,6 +55,7 @@ namespace TaskStack
             _clicked = clicked;
             _watch = watch;
             _hookProc = OnMouse;
+            TargetAt = GroupAt;
             // Own thread: the mouse must never wait for the rest of the program.
             var t = new Thread(Loop) { IsBackground = true, Name = "Taskbar clicks", Priority = ThreadPriority.AboveNormal };
             t.SetApartmentState(ApartmentState.STA);
@@ -47,8 +63,19 @@ namespace TaskStack
             _ready.WaitOne();
         }
 
-        /// <summary>The groups whose buttons we take clicks for. Unstacked groups work without us.</summary>
-        public void Watch(IEnumerable<Group> groups) => _ids = new HashSet<string>(groups.Where(g => g.StackWindows).Select(g => g.AppId));
+        /// <summary>
+        /// The groups to look out for. Left clicks are only taken for stacked ones, as the others work
+        /// without us; apps can be dragged onto any.
+        /// </summary>
+        public void Watch(IEnumerable<Group> groups)
+        {
+            var list = groups.ToList();
+            _ids = new HashSet<string>(list.Where(g => g.StackWindows).Select(g => g.AppId));
+            _all = new HashSet<string>(list.Select(g => g.AppId));
+        }
+
+        /// <summary>Told about each step of a right-drag, on a private thread.</summary>
+        public Action<TaskbarDrag> Dragged = d => { };
 
         /// <summary>The panel opened by this click has closed, so uncover the button.</summary>
         public void Release(int click) => Post(() => { if (_cover.Click == click && !_cover.Pressed) _cover.Hide(); });
@@ -59,6 +86,11 @@ namespace TaskStack
         internal bool Covering => _cover.Visible;
         /// <summary>Hands a press that turned into a drag back to the taskbar.</summary>
         internal Action<Native.POINT, Native.POINT> Replay = SendDrag;
+        /// <summary>Hands a right press that wasn't a drag back to the taskbar, which opens its menu.</summary>
+        internal Action<Native.POINT> ReplayRight = SendRightClick;
+        /// <summary>The group whose button is at a point.</summary>
+        internal Func<Native.POINT, string> TargetAt;
+        internal Func<bool> EscapeDown = () => (Native.GetAsyncKeyState(0x1B) & 0x8000) != 0;
 
         private void Loop()
         {
@@ -83,7 +115,8 @@ namespace TaskStack
 
         private void Look()
         {
-            var bar = _ids.Count > 0 && Native.GetCursorPos(out var p) ? BarAt(p) : IntPtr.Zero;
+            _cover.CheckEscape();
+            var bar = _all.Count > 0 && Native.GetCursorPos(out var p) ? BarAt(p) : IntPtr.Zero;
             if (bar == IntPtr.Zero) { if (!_cover.Pressed) Unhook(); return; }
             if (_hook == IntPtr.Zero) _hook = Native.SetWindowsHookEx(14, _hookProc, Native.GetModuleHandle(null), 0);
             var seen = _seen;
@@ -92,7 +125,7 @@ namespace TaskStack
                 {
                     try { _seen = new Snapshot { Bar = bar, Buttons = Taskbar.Buttons(bar), Time = Environment.TickCount }; }
                     catch (COMException) { } // Explorer is busy or restarting; the next look tries again
-                    catch (Exception ex) { App.Log(ex); _ids = new HashSet<string>(); }
+                    catch (Exception ex) { App.Log(ex); _ids = _all = new HashSet<string>(); }
                     finally { _reading = 0; }
                 });
         }
@@ -115,11 +148,12 @@ namespace TaskStack
                 if (code == 0 && (m == 0x201 || m == 0x204 || m == 0x207)) // left, right, middle button down
                 {
                     var e = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(data);
-                    if (e.Extra != (IntPtr)Marker)
+                    if (e.Extra != (IntPtr)Marker && !_cover.Pressed)
                     {
                         bool ours = _cover.Visible && Native.WindowFromPoint(e.Point) == _cover.Handle;
-                        if (m != 0x201 || CtrlDown) { if (ours) _cover.Hide(); } // these belong to the taskbar
-                        else if (!ours && Hit(e.Point) is TaskbarButton b) Press(b);
+                        if (m == 0x201 && !CtrlDown) { if (!ours && Hit(e.Point, false) is TaskbarButton b) Press(b); }
+                        else if (ours) _cover.Hide(); // these belong to the taskbar
+                        else if (m == 0x204 && Hit(e.Point, true) is TaskbarButton app) Press(app);
                     }
                 }
             }
@@ -131,13 +165,29 @@ namespace TaskStack
         // Ctrl+click is Windows' own shortcut for cycling through a button's windows.
         private static bool CtrlDown => (Native.GetAsyncKeyState(0x11) & 0x8000) != 0;
 
-        private TaskbarButton Hit(Native.POINT p)
+        private TaskbarButton Hit(Native.POINT p, bool app)
         {
             var seen = _seen;
             if (seen == null || Environment.TickCount - seen.Time > 1500 || BarAt(p) != seen.Bar) return null;
             _cover.Bar = seen.Bar;
-            return Find(seen.Buttons, p, _ids);
+            return app ? FindApp(seen.Buttons, p) : Find(seen.Buttons, p, _ids);
         }
+
+        private string GroupAt(Native.POINT p)
+        {
+            var seen = _seen;
+            return seen == null || BarAt(p) != seen.Bar ? null : FindTarget(seen.Buttons, p, _all);
+        }
+
+        /// <summary>The button at a point if it's an app's own, which can be dragged onto a group.</summary>
+        internal static TaskbarButton FindApp(List<TaskbarButton> buttons, Native.POINT p)
+        {
+            var b = buttons.FirstOrDefault(x => Inside(x.Rect, p));
+            return b == null || b.AppId.StartsWith(Group.AppIdPrefix) ? null : b;
+        }
+
+        internal static string FindTarget(List<TaskbarButton> buttons, Native.POINT p, ICollection<string> groups) =>
+            buttons.FirstOrDefault(x => Inside(x.Rect, p) && groups.Contains(x.AppId))?.AppId;
 
         /// <summary>
         /// The group button at a point. If the taskbar is set not to combine buttons, a group has one
@@ -155,15 +205,27 @@ namespace TaskStack
         {
             bool swapped = Forms.SystemInformation.MouseButtonsSwapped;
             uint down = swapped ? 0x8u : 0x2u, up = swapped ? 0x10u : 0x4u;
+            Send(At(from, up), At(from, down), At(to, 0));
+        }
+
+        private static void SendRightClick(Native.POINT p)
+        {
+            bool swapped = Forms.SystemInformation.MouseButtonsSwapped;
+            Send(At(p, swapped ? 0x2u : 0x8u), At(p, swapped ? 0x4u : 0x10u));
+        }
+
+        /// <summary>A mouse event at a point, marked as ours so we don't react to it.</summary>
+        private static Native.INPUT At(Native.POINT p, uint flags)
+        {
             var v = Forms.SystemInformation.VirtualScreen;
-            Native.INPUT At(Native.POINT p, uint flags) => new Native.INPUT
+            return new Native.INPUT
             {
                 X = (int)(((p.X - v.Left) * 65536L + 32768) / v.Width), Y = (int)(((p.Y - v.Top) * 65536L + 32768) / v.Height),
                 Flags = 0x1 | 0x8000 | 0x4000 | flags, Extra = (IntPtr)Marker,
             };
-            var events = new[] { At(from, up), At(from, down), At(to, 0) };
-            Native.SendInput((uint)events.Length, events, Marshal.SizeOf<Native.INPUT>());
         }
+
+        private static void Send(params Native.INPUT[] events) => Native.SendInput((uint)events.Length, events, Marshal.SizeOf<Native.INPUT>());
 
         // ---- the invisible window ----
 
@@ -173,6 +235,7 @@ namespace TaskStack
             private readonly Queue<Action> _work = new Queue<Action>();
             private TaskbarButton _button;
             private Native.POINT _start;
+            private bool _right, _dragging, _cancelled;
             public bool Visible { get; private set; }
             public bool Pressed { get; private set; }
             public int Click { get; private set; }
@@ -197,6 +260,18 @@ namespace TaskStack
                 Native.SetWindowPos(Handle, (IntPtr)(-1), b.Rect.Left, b.Rect.Top, b.Rect.Right - b.Rect.Left, b.Rect.Bottom - b.Rect.Top, 0x10 | 0x40);
             }
 
+            /// <summary>Drops a right-drag. The mouse stays ours until it's let go, or the taskbar would open a menu.</summary>
+            private void Cancel()
+            {
+                if (_dragging && !_cancelled) Tell(_start, DragState.Cancelled);
+                _cancelled = true;
+            }
+
+            public void CheckEscape() { if (Pressed && _dragging && !_cancelled && _owner.EscapeDown()) Cancel(); }
+
+            private void Tell(Native.POINT at, DragState state) =>
+                _owner.Dragged(new TaskbarDrag { Button = _button, At = at, State = state, Target = state == DragState.Cancelled ? null : _owner.TargetAt(at) });
+
             public void Hide()
             {
                 Visible = Pressed = false;
@@ -218,7 +293,28 @@ namespace TaskStack
                         a();
                         return;
                     case 0x21: m.Result = (IntPtr)3; return; // clicking us doesn't take focus by itself
-                    case 0x201: case 0x203: // down, or the second down of a double-click
+                    case 0x204: case 0x206: // right button down
+                        if (Pressed) return;
+                        Pressed = _right = true; _dragging = _cancelled = false; _start = Screen(m.LParam); Native.SetCapture(Handle);
+                        return;
+                    case 0x200 when Pressed && _right:
+                        var to = Screen(m.LParam);
+                        // Leaving the icon starts the drag, so a shaky right-click still opens the menu.
+                        if (!Inside(_button.Rect, to)) _dragging = true;
+                        CheckEscape();
+                        if (_dragging && !_cancelled) Tell(to, DragState.Moving);
+                        return;
+                    case 0x205 when Pressed && _right:
+                        var end = Screen(m.LParam);
+                        Pressed = false; Native.ReleaseCapture(); Hide();
+                        if (_cancelled) return;
+                        if (_dragging) Tell(end, DragState.Dropped); else _owner.ReplayRight(end);
+                        return;
+                    case 0x201 when Pressed && _right: // pressing the other button is the usual way to call off a drag
+                        Cancel(); return;
+                    case 0x202 when Pressed && _right: return;
+                    case 0x201: case 0x203: // left button down, or the second down of a double-click
+                        _right = _dragging = false;
                         Pressed = true; _start = Screen(m.LParam); Native.SetCapture(Handle);
                         return;
                     case 0x200 when Pressed:
@@ -234,6 +330,7 @@ namespace TaskStack
                         _owner._clicked(_button.AppId, Click);
                         return;
                     case 0x215 when Pressed && m.LParam != Handle: // something else took the mouse
+                        if (_right) Cancel();
                         Hide();
                         return;
                 }
@@ -288,7 +385,7 @@ namespace TaskStack
             {
                 var e = found.GetElement(i);
                 if (e.GetCurrentPropertyValue(30001) is double[] r && r.Length == 4 && e.GetCurrentPropertyValue(30011) is string id)
-                    result.Add(new TaskbarButton { AppId = id, Rect = new Native.RECT { Left = (int)r[0], Top = (int)r[1], Right = (int)(r[0] + r[2]), Bottom = (int)(r[1] + r[3]) } });
+                    result.Add(new TaskbarButton { AppId = id, Name = e.GetCurrentPropertyValue(30005) as string, Rect = new Native.RECT { Left = (int)r[0], Top = (int)r[1], Right = (int)(r[0] + r[2]), Bottom = (int)(r[1] + r[3]) } });
             }
             return result;
         }

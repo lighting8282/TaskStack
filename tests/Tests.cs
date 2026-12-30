@@ -75,6 +75,7 @@ internal static partial class Tests
                 if (On("screens")) Screens(desk);
                 if (On("moving")) Moving(desk);
                 if (On("clicks")) Clicks();
+                if (On("drags")) Drags(desk);
                 if (On("program")) EndToEnd(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }

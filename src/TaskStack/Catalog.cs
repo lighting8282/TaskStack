@@ -53,6 +53,41 @@ namespace TaskStack
             return m;
         }
 
+        /// <summary>
+        /// The app behind a taskbar button. Its id is either one the app chose or the path of its program.
+        /// Null if we can't tell, so nothing wrong is ever added.
+        /// </summary>
+        public static Member FromButton(TaskbarButton b, Func<IntPtr, string> originalAppId)
+        {
+            var path = ExpandId(b.AppId);
+            bool Is(Member m) => string.Equals(m.AppId, b.AppId, StringComparison.OrdinalIgnoreCase) || path != null && m.Exe != null && Matcher.PathMatches(m.Exe, path);
+            var pinned = Pinned();
+            // Two pins can run the same program with different options; the button's name tells them apart.
+            var found = pinned.Where(Is).OrderByDescending(m => b.Name != null && b.Name.StartsWith(m.Name, StringComparison.CurrentCultureIgnoreCase) ? m.Name.Length : 0).FirstOrDefault()
+                ?? Open(pinned, originalAppId).FirstOrDefault(Is);
+            if (found != null) return found;
+
+            var iid = typeof(Native.IShellItem2).GUID;
+            if (Native.SHCreateItemFromParsingName(AppsFolder + b.AppId, IntPtr.Zero, ref iid, out var o) >= 0)
+                try
+                {
+                    var it = (Native.IShellItem2)o;
+                    return new Member { Name = DisplayName(it, 0) ?? b.Name, Launch = AppsFolder + b.AppId, AppId = b.AppId, Exe = ExePattern(GetString(it, Native.PKEY_Link_TargetParsingPath), GetString(it, Native.PKEY_Link_Arguments)) };
+                }
+                finally { Marshal.ReleaseComObject(o); }
+            return path != null && File.Exists(path) ? FromFile(path) : null;
+        }
+
+        /// <summary>Windows shortens well-known folders in ids to {guid}\rest. Null if the id isn't a path.</summary>
+        internal static string ExpandId(string id)
+        {
+            var m = Regex.Match(id, @"^(\{[0-9a-f-]{36}\})(\\.+)$", RegexOptions.IgnoreCase);
+            if (!m.Success) return id.Length > 3 && id[1] == ':' && id[2] == '\\' ? id : null;
+            var folder = new Guid(m.Groups[1].Value);
+            if (Native.SHGetKnownFolderPath(ref folder, 0, IntPtr.Zero, out var p) < 0) return null;
+            try { return Marshal.PtrToStringUni(p) + m.Groups[2].Value; } finally { Marshal.FreeCoTaskMem(p); }
+        }
+
         private static string AppName(string appId)
         {
             var iid = typeof(Native.IShellItem2).GUID;
