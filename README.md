@@ -1,174 +1,121 @@
 # TaskStack
 
-Puts several apps under one taskbar button on Windows 10.
+**Organizes a Windows 10 PC around the task you're doing, and shows where your time went.**
 
-## Install
+TaskStack puts the apps for one task, such as closing the month's books, under one taskbar button. You can open them together, hide everything else, and see how long you spent on each task.
 
-Needs 64-bit Windows 10, version 1903 or later. There is nothing else to install, and it doesn't need administrator rights. It hasn't been tried on Windows 11.
+![Ten separate taskbar buttons become three, one for each task. A panel above the first button shows its apps.](docs/before-after.png)
 
-1. Download `TaskStack-1.5.0.zip` from this repository's **Releases** page and extract it.
-2. Run `TaskStack.exe`. It isn't signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
-3. It copies itself to `%LOCALAPPDATA%\TaskStack` and runs from there, so you can delete the download afterwards.
+*The apps and groups in the pictures are examples.*
 
-TaskStack looks on GitHub for a newer version a few times a day and offers it in its window; nothing is installed until you choose **Update**. You can also run a newer `TaskStack.exe` yourself. Either way your groups are kept. Groups point at programs on your own PC, so each person makes their own.
+**[Download the latest version](https://github.com/lighting8282/TaskStack/releases/latest)** · [Guide](docs/guide.md) · Needs 64-bit Windows 10, version 1903 or later
 
-## Use it
+## The problem
 
-1. Open TaskStack and choose **New group**.
-2. Tick the apps you want. **On your taskbar** lists what is pinned or open now; **All apps** is the Start menu's list. You can also drop files or shortcuts onto the window.
-3. Name the group, then choose **Show shortcut**. In the folder that opens, right-click the shortcut and choose **Pin to taskbar**. (Pinning the TaskStack window's own button pins the app, not the group.) Windows doesn't let programs pin themselves, so this step is yours.
-4. Unpin the separate buttons you no longer need. The group keeps its own copies of their shortcuts.
+People work on tasks, but the taskbar is organized by program. One task can need a spreadsheet, a browser, a folder and a notes app, all mixed in with everything else that's open. That raises two questions:
 
-With **Stack open windows under this button** on:
+1. Can one button hold everything a task needs?
+2. **Does hiding unrelated windows reduce how often you switch away from a task?**
 
-| Action on the group's button | Result |
-|---|---|
-| Click | Panel of the group's apps; pick an open one to switch to it. Click again to close it |
-| Point at it | Windows' own previews of the open windows |
-| Ctrl-click | Switches between the open windows |
-| Right-click | List of the apps, Open all, Focus on or off, Edit group |
-| Turn the wheel | Goes through the open windows |
-| Middle-click | Switches to the last window used, and again to go back |
+The app answers the first. It also collects the data to study the second.
 
-With it off, a click also opens the panel, but open windows keep their own buttons.
+## What it does
 
-TaskStack keeps running next to the clock, because something has to notice new windows. **Quit and unstack windows** gives every window its own button back. Turn on **Start with Windows** to have stacking ready after you sign in; otherwise it starts the first time you click a group.
-
-### In the panel
-
-- **Click** an app to open it or switch to it. If it has several windows open, you choose one from a list. Shift-click opens another window.
-- **Right-click** an app to open a new window, run it as administrator, show its file, close its windows or remove it from the group.
-- **Drag** apps to reorder them, or drag one out of the panel to remove it. **Undo** brings it back.
-- **Close all** closes the group's windows after a second click. Programs that ask about unsaved work still do; some, games above all, don't ask.
-- **Type** a letter to jump to an app, then press Enter.
-
-### Focus
-
-**Focus** in a group's panel minimizes every window that isn't in the group. **End focus** brings back exactly those, in the order they were. You can also right-click the group's button and choose **Focus on or off**.
-
-- Windows you had minimized yourself stay minimized. A window you bring back while Focus is on is yours again.
-- Windows you open while Focus is on are left alone.
-- Choosing Focus in another group moves it there. Quitting TaskStack or deleting the group ends it.
+- **Groups:** one taskbar button per task. Click it to open an app or switch to one that's open.
+- **Focus:** minimizes every window that isn't part of the task, then brings back exactly those.
+- **Layouts:** opens a group's apps with their windows where you saved them.
+- **Everyday tools:** drag an icon off the taskbar onto a group, use keyboard shortcuts, scroll through a group's windows, see which group wants attention, and back up your groups.
 
 ### Work insights
 
-**Work insights** in the TaskStack window can record how long you spend in each group. **It's off until you switch it on.** It shows:
+An optional record of how long you spend in each group, which groups pull you away from others, and how often you leave a group with and without Focus. It exports to CSV for SQL, Python or a spreadsheet. The [data dictionary](docs/guide.md#the-exported-data) explains every column and counting rule.
 
-- the time in each group today, or over the last 7 or 30 days
-- which groups pulled you away from others
-- how often you leave a group with Focus on and without it
+<img src="docs/insights.png" width="480" alt="The Work insights window with sample data: a bar for the time in each group, a list of interruptions, and a section that compares Focus.">
 
-While it's recording, TaskStack's icon next to the clock says so when you point at it. What it notes is the group, the app in it and the time. It never notes window titles, files or websites, and apps outside your groups are only counted as "Other apps", without their names. Everything stays in a folder on your PC: TaskStack doesn't send it anywhere, and backups don't include it. **Delete all recorded data** removes it.
+## Where it could help
 
-It's meant for looking at your own work. Please don't switch it on for someone else without telling them.
+These are example groups. I haven't tested them with people in these jobs.
 
-#### The exported data
+| Field | Task | What the group could hold |
+|---|---|---|
+| Finance | Month-end close | Ledger, reconciliation workbook, bank site, shared folder |
+| Insurance | Claims review | Claims system, policy PDFs, email, notes |
+| Healthcare administration | Billing | Scheduling, billing portal, code lookup |
+| Data analysis | Monthly report | SQL editor, Power BI, source folder, documentation |
 
-**Export for analysis** saves one CSV file with a row for every unbroken stretch in one app:
+## Why not just use PowerToys?
 
-| Column | Meaning |
+Microsoft's free PowerToys includes Workspaces, which also opens a set of apps in saved positions. It's better at giving each app its own startup options, and you can use both. TaskStack is for what comes after everything is open.
+
+| | PowerToys Workspaces | TaskStack |
+|---|---|---|
+| Opens a set of apps in saved positions | Yes | Yes |
+| Startup options for each app | Yes | Only those already in the app's shortcut |
+| Stacks different apps' windows under one taskbar button | Not mentioned | Yes |
+| Switches between, hides around or closes the set's windows | Not mentioned | Yes |
+| Shows how long you spent on the set | Not mentioned | Yes |
+
+"Not mentioned" means [Microsoft's guide](https://learn.microsoft.com/en-us/windows/powertoys/workspaces) didn't describe it when checked in December 2026. Other open-source projects, such as [Taskbar Groups](https://github.com/davi-ro/taskbar-groups) and [AppGroup](https://github.com/iandiv/appgroup), also group taskbar icons. I haven't compared them in detail.
+
+## Decisions, and why
+
+| Decision | Reason |
 |---|---|
-| `start`, `end` | Local time, `yyyy-MM-dd HH:mm:ss` |
-| `utc_offset` | Local time's distance from UTC at the start, like `-05:00` |
-| `seconds` | Length. Use this rather than `end` minus `start`, which is an hour off when the clocks change |
-| `group_id`, `group` | The group. The id stays the same when you rename it. No id means "Other apps" |
-| `app` | The app's name in the group; empty for "Other apps" |
-| `focus_group_id`, `focus_group` | The group Focus was on, if any |
-| `ended` | `switched` to something else, `focus` turned on or off, `away`, or `stopped` recording |
+| Recording is off by default, stays on the PC and never notes window titles | Titles can hold customer names or email subjects. A time log shouldn't become a way to monitor people. |
+| Apps outside the groups are only "Other apps" | The question is about tasks, so naming everything else would collect more than it needs. |
+| A window has to be in front for 2 seconds to count as a switch | Passing windows on the way to another one isn't a change of task. |
+| No input for 5 minutes counts as away, unless a program keeps the screen on | Otherwise lunch counts as work, or a video call counts as absence. |
+| An interruption is leaving a task and returning within 10 minutes | This separates being pulled away from moving on. The cutoff is a judgment call, and the exported data lets you try others. |
+| Focus minimizes windows instead of closing them | The programs keep running, so unsaved work stays as it was. |
+| **Close all** needs a second click | Some programs close without asking about unsaved work. |
 
-How it counts, so you can judge the numbers:
+## How it was checked
 
-- It looks at the front window once a second. Windows you pass for less than 2 seconds don't count as a switch.
-- The desktop, Start menu and taskbar count as the app before them for 15 seconds, then as "Other apps".
-- After 5 minutes without mouse or keyboard you're away, and the stretch ends at your last input. Locking the PC or sleep ends it too. While a program keeps the screen on, as videos, calls and most games do, you count as present for up to 2 hours without input.
-- An interruption is leaving a group and coming back within 10 minutes. It's counted for the first thing you went to.
-- An app that's in two groups counts for the one with Focus on, then the one you were in, then the first in the list.
-- Only one window is in front at a time. Reading on a second screen counts for the window you last clicked.
+- **361 automated checks** run the program on a hidden desktop with its own data folder.
+- **35 more checks use the real mouse** on a stand-in taskbar.
+- **The time log has to add up:** 200 random simulated days must match to the second, with no gaps or overlaps.
+- **Version 1.5.0** was tested again from a fresh copy of the code, and the public download was compared with the tested file.
 
-### Keyboard shortcuts
+### What the tests missed
 
-Ctrl+Alt+1 opens the first group's panel, Ctrl+Alt+2 the second, up to 9. If one of your keyboard layouts types characters with those keys (AltGr counts as Ctrl+Alt), it's Ctrl+Alt+F1 to F9 instead. The TaskStack window shows each group's shortcut.
+- **Dragging didn't work, though every automated check passed.** The hidden desktop can't receive real mouse input. On my own taskbar, icons stopped moving. The code that listens to the mouse was also sending mouse input, which made Windows wait on it. That work moved to a separate thread, and the real-mouse checks were added.
+- **An early test run deleted my own saved groups.** The tests now refuse to start unless they're using a separate folder, and the test script confirms the real one didn't change.
 
-### Window layouts
+## The analysis: planned, no results yet
 
-Open a group's apps, put the windows where you want them, then choose **Save layout** in the TaskStack window. From then on **Open all** puts them back there, on any screen. Windows of apps that weren't open when you saved are left alone. Some programs insist on their own position, and games that fill the screen are never moved.
+- **Question:** do I leave a task less often when unrelated windows are hidden?
+- **Method:** about four weeks of my own data, alternating days with and without Focus. The days are chosen in advance, so I don't just use it on busy ones.
+- **Main measure:** how many times an hour I leave a group, compared by the planned kind of day. Comparing only the hours when Focus was on would favor the times I chose to use it.
+- **Checks before any conclusion:** compare the first day with what I remember, look for gaps and implausibly long stretches, and confirm that daily totals match the raw rows.
+- **What it can't show:** it's one person, who also made the app. It can show whether I left tasks less often on Focus days. It can't prove Focus was the reason, or that it would help others.
 
-### Badges
+The result will go here with a recommendation, whichever way it turns out.
 
-A group's button gets a red mark when one of its apps flashes for attention, or a number when a window's title starts with one, like "(3) Inbox". The panel shows which app it is.
+## How AI was used
 
-### Settings
+Claude, Anthropic's AI model, wrote the code, the tests and the first draft of this page, working in Claude Code.
 
-**Settings** in the TaskStack window switches shortcuts, wheel and middle click, badges and the update check on or off. It also saves and restores backups:
+My part was deciding what to build and judging whether it worked:
 
-- A backup is one zip file with your groups, their icons, shortcuts and layouts.
-- Restoring puts those groups back as they were and leaves your other groups alone. Only restore a backup you trust, as its groups can start any program.
-- TaskStack also keeps a copy by itself, once a day before your first change, for the last 14 such days.
-
-### Add an app from the taskbar
-
-Pull its icon straight up off the taskbar with the left mouse button, then drop it on:
-
-- **a group's button**, to add it to that group
-- **another app's icon**, to make a new group of the two. The folder with the group's shortcut opens, so you can pin it.
-
-A label by the pointer says what will happen. Let go anywhere else, or press Esc, to cancel. Dragging sideways still rearranges icons.
-
-You can also drag an icon straight onto a group with the **right** mouse button. A right-click without dragging opens the usual menu.
-
-If an app is pinned, its own button stays until you unpin it.
-
-## When a program is updated
-
-Updating a program in place needs nothing from you. If its icon changed, the group's icon and menu catch up the next time you open the group's panel or start TaskStack.
-
-If a program moves, is renamed or is deleted, it's faded in the panel. Click it to see the fix:
-
-- **Use it** switches to the place TaskStack thinks it moved to: a renamed folder, a newer version's folder beside the old one, or a new shortcut with the same name on your taskbar.
-- **Locate** lets you pick the file yourself.
-
-Either way the app keeps its name and any options its shortcut had.
+- I came up with the idea and chose which features to build.
+- I tried each version on my own PC before it was published, and reported what failed, including the dragging problem above.
+- I changed the design after using it. Adding an app first took a right-button drag; I asked for the left button instead.
+- I asked what happens when a grouped program is updated. That led to the feature that finds programs that have moved.
 
 ## Limits
 
-- Opening the panel with a click while the group has open windows relies on how Windows 10 labels taskbar buttons, and on taskbar buttons being combined. Where that isn't so, the click switches windows as usual; shift-click still opens the panel. Dragging icons onto things needs the same labels.
-- Windows normally opens an app's right-click menu when you pull its icon up. While TaskStack runs, pulling picks the icon up instead; right-click still opens the menu.
-- While a program running as administrator is in front, TaskStack leaves the taskbar to Windows: icons can't be pulled or right-dragged onto things, and clicking a group with open windows switches windows instead of opening the panel.
-- Windows doesn't let programs read each other's badges, so TaskStack only sees flashing and numbers in titles. An app that shows a count only on its own icon gets no badge on the group.
-- **Close all**, Focus and the wheel only cover windows on the current virtual desktop. Windows of programs that run as administrator can't be closed, placed or minimized unless TaskStack runs as administrator too.
-- Work insights knows apps by their program, so a website opened in your browser counts as the browser.
-- A website pinned from a browser may not be recognised when you drag it.
-- Windows that run as administrator can't be stacked unless TaskStack does too. The group shows a note when this happens.
-- Apps are matched by their program file. Two shortcuts that run the same program (say, two PowerShell scripts) stack together.
-- If a launcher starts a separate program (a game launcher and its game), add the game too: open it, then pick it from **On your taskbar**.
-- If you unpack a new version next to the old one and keep both, the group keeps opening the old one until you delete it or add the new one.
-- Renaming a group doesn't rename a button that's already pinned. Unpin it and pin it again.
+- **Windows 11 is untested.** TaskStack is built and tested for Windows 10.
+- It has been tested on one PC.
+- The program isn't signed, so Windows may warn you when you first run it.
+- Websites opened in a browser count as the browser, not as separate apps.
+- Each person makes their own groups. There's no way yet to share a ready-made group with a team.
 
-## Where things are kept
+The [guide](docs/guide.md#limits) has the full list.
 
-Everything is in `%LOCALAPPDATA%\TaskStack`: groups (`groups.json`, with the version before it in `groups.previous.json`), icons, shortcuts, automatic backups (`Backups`), what Work insights recorded (`Insights`, one CSV file a month) and the copy of the program that the taskbar buttons run. **Start with Windows** adds one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+## Install
 
-To remove it: turn off **Start with Windows**, quit, unpin the groups and delete that folder.
+1. Download `TaskStack-1.5.0.zip` from the [latest release](https://github.com/lighting8282/TaskStack/releases/latest) and extract it.
+2. Run `TaskStack.exe`. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
+3. Choose **New group**, tick your apps, and follow the steps to pin the group.
 
-## Build and test
-
-Needs the .NET SDK (built with version 10), and Git Bash for the test script. The result is a single exe that runs on the .NET Framework 4.8 built into Windows 10.
-
-    dotnet build src/TaskStack -c Release
-    sh tests/run.sh
-
-The tests need at least three apps pinned to your taskbar. They run the real program on a hidden desktop with a separate data folder, so they don't touch your groups, pins or screen.
-
-That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 45 seconds. It uses a stand-in taskbar in the middle of the screen, a few small windows of its own and a separate data folder:
-
-    mkdir -p test-output/live/home test-output/live/pins
-    export TASKSTACK_HOME="$(cygpath -w "$PWD/test-output/live/home")" TASKSTACK_PINNED="$(cygpath -w "$PWD/test-output/live/pins")"
-    tests/bin/Release/net48/TaskStack.Tests.exe --live-mouse test-output/live
-
-## How stacking works
-
-The taskbar combines windows that share an *AppUserModelID*. TaskStack gives each group its own id, puts it on the pinned shortcut and sets it on the windows of the group's apps, remembering each window's original id so it can be restored.
-
-Clicking a button with open windows normally switches windows. TaskStack holds back each press on a taskbar button until it's clear whether you're clicking, rearranging or pulling an icon off. It then opens the panel for a click on a group, and hands other clicks and rearranging on to the taskbar. It only listens to the mouse while the pointer is on a taskbar, or while you're dragging an icon from it.
-
-Windows waits for that listener at every mouse event and gives up after a second, so it must never send input itself; a separate thread does that.
+TaskStack is written in C# with WPF and runs on the .NET Framework built into Windows 10. The guide explains [how to build and test it](docs/guide.md#build-and-test) and [how stacking works](docs/guide.md#how-stacking-works).

@@ -21,7 +21,6 @@ internal static partial class Tests
         var app = AppWith(work, chat); var went = new List<IntPtr>(); WindowTools.Activate = went.Add; app.ShowManager(null); Pump(300);
         var ours = new System.Windows.Interop.WindowInteropHelper(app.Manager).Handle;
         bool Down(params IntPtr[] w) => w.All(Native.IsIconic); bool Up(params IntPtr[] w) => w.All(h => !Native.IsIconic(h));
-        bool Until(Func<bool> ok) { for (int i = 0; i < 60 && !ok(); i++) Pump(50); return ok(); }
         string Order() => string.Join(",", WindowTools.TaskbarWindows().Where(h => h == talk || h == big || h == plain).Select(h => h == talk ? "talk" : h == big ? "big" : "plain"));
         // Known order, front to back: plain, talk, big.
         foreach (var h in new[] { big, talk, plain }) Native.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13); Pump(200); var before = Order();

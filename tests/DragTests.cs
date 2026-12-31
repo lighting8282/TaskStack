@@ -76,6 +76,7 @@ internal static partial class Tests
         var l = Label(); Mouse(0x200, 165, 515); Mouse(0x205, 165, 515); Pump(600);
         Check(one.Members.Count == 1 && one.Members[0].Name == "Twin (cheats)" && loose.Members.Count == 0, "letting go adds the app to that group");
         Check(l.Text == "Added Twin (cheats) to Games. You can unpin its own button now.", "the label says so: " + l.Text); Shot(l, "drag-added.png");
+        Until(() => Shortcuts.ShortcutOf(one) != null);
         Check(Store.Load().Groups[0].Members.Count == 1 && one.Members[0].Launch.StartsWith(Store.Home) && Shortcuts.ShortcutOf(one) != null, "it's saved, with the group's own copy of the shortcut");
         Check(menus == 3 && !clicks.Holding, "no menu pops up after a drop");
 

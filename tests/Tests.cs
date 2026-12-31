@@ -92,6 +92,7 @@ internal static partial class Tests
                 if (On("focus")) Focusing(desk);
                 if (On("insights")) { Tracking(); Recording(); AddingUp(); InsightScreen(desk); }
                 if (On("program")) EndToEnd(desk);
+                if (part == "pictures") Pictures(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }
         }
@@ -274,6 +275,9 @@ internal static partial class Tests
         using (var s = File.Create(Path.Combine(_out, name))) e.Save(s);
     }
 
+    /// <summary>Waits for something to happen, for up to 5 seconds. Better than a fixed pause on a busy PC.</summary>
+    private static bool Until(Func<bool> ok) { for (int i = 0; i < 100 && !ok(); i++) Pump(50); return ok(); }
+
     private static void Pump(int ms)
     {
         var f = new DispatcherFrame();
@@ -423,8 +427,8 @@ internal static partial class Tests
             Thread.Sleep(800);
         }
 
-        desk.Start(Store.Exe, "--quit");
-        Check(Wait(() => res.HasExited), "quits when asked");
+        sw.Restart(); desk.Start(Store.Exe, "--quit"); bool gone = Wait(() => res.HasExited, 20000); // on a busy PC, starting the second copy takes most of it
+        Check(gone, $"quits when asked ({sw.ElapsedMilliseconds} ms)");
         Check(Native.GetWindowAppId(one) == null && Native.GetWindowAppId(two) == "Changed.By.App", "quitting gives every window its own button back");
 
         // A killed copy can't clean up; the next one must.

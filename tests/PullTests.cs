@@ -115,6 +115,7 @@ internal static partial class Tests
         var made = cfg.Groups.LastOrDefault();
         Check(cfg.Groups.Count == 2 && made.Name == name + " and " + other && made.Members.Count == 2 && made.Members[0].Exe == self && made.Members[1].Exe == notepad && made.StackWindows, "letting go makes a group of the two: " + made.Name);
         Check(l.Text.StartsWith("Made the group \u201C" + made.Name), "the label says what to do next"); Shot(l, "pull-made.png");
+        Until(() => shown.Count > 0);
         Check(shown.Count == 1 && shown[0] == Shortcuts.ShortcutOf(made) && File.Exists(shown[0]), "its shortcut is shown, ready to pin");
         Check(Store.Load().Groups.Count == 2 && manager.GroupList.Items.Count == 2, "it's saved, and an open TaskStack window lists it");
         manager.Close();

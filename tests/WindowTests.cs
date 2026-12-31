@@ -90,7 +90,6 @@ internal static partial class Tests
         var bar = new List<TaskbarButton> { B(g, 100), B(h, 148) }; bool covered = false;
         var asked = new List<uint>(); bool taken = false; Signals.Register = (w, i, mods, key) => { asked.Add(key); return !taken; };
         app.Listen(); var badges = app.Badges; badges.ReadButtons = () => bar.ToList(); badges.BarAt = p => !covered;
-        void Until(Func<bool> ok) { for (int i = 0; i < 80 && !ok(); i++) Pump(50); }
         string Shown() => string.Join("|", badges.Shown.Where(x => x.IsVisible).Select(x => x.Label == "" ? "dot" : x.Label));
         Until(() => Shown() == "2"); Check(Shown() == "2" && app.WantsOf(a) == 2 && app.WantsOf(b) == 0, "an app that already shows a number gets its group a badge: " + Shown());
         if (badges.Shown.Count > 0) { Draw((System.Windows.FrameworkElement)badges.Shown[0].Content, "badge.png"); var r = badges.Shown[0].Mark; Check(r.Left > 120 && r.Right <= 148 && r.Top >= 500 && r.Bottom < 525 && r.Width >= 10, "in the corner of its button (" + r + ")"); }
