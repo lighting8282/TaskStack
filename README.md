@@ -119,3 +119,7 @@ The [guide](docs/guide.md#limits) has the full list.
 3. Choose **New group**, tick your apps, and follow the steps to pin the group.
 
 TaskStack is written in C# with WPF and runs on the .NET Framework built into Windows 10. The guide explains [how to build and test it](docs/guide.md#build-and-test) and [how stacking works](docs/guide.md#how-stacking-works).
+
+## License
+
+[MIT](LICENSE): you can use, change and share the code, as long as you keep the copyright notice.
