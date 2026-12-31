@@ -13,6 +13,7 @@
                     <Button x:Name="Edit" DockPanel.Dock="Right" Style="{StaticResource GlyphButton}" Content="&#xE70F;" ToolTip="Edit group" AutomationProperties.Name="Edit group"/>
                     <Button x:Name="CloseAll" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Close all"/>
                     <Button x:Name="All" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Open all"/>
+                    <Button x:Name="FocusButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Focus" ToolTip="Minimizes every window that isn’t in this group"/>
                     <TextBlock x:Name="Heading" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <TextBlock x:Name="Empty" Style="{StaticResource Note}" Width="200" Margin="14,4,14,16" Text="This group has no apps yet."/>
@@ -37,6 +38,10 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <DockPanel x:Name="FocusBar" Background="{DynamicResource Surface}" Visibility="Collapsed">
+                    <Button x:Name="EndFocus" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="End focus" FontWeight="SemiBold" Padding="12,4"/>
+                    <TextBlock x:Name="FocusText" Margin="14,6,8,6" MaxWidth="320" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
                 <DockPanel x:Name="UndoBar" Background="{DynamicResource Surface}" Visibility="Collapsed">
                     <Button x:Name="Undo" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Undo" FontWeight="SemiBold" Padding="12,4"/>
                     <TextBlock x:Name="UndoText" Margin="14,6,8,6" MaxWidth="320" TextWrapping="Wrap" VerticalAlignment="Center"/>

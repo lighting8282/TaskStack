@@ -160,7 +160,7 @@ namespace TaskStack
         private static string GroupIconFile(Group g)
         {
             // Covers every app, not just the four drawn, because the right-click menu shows them all.
-            var key = (g.CustomIcon != null ? g.CustomIcon + File.GetLastWriteTimeUtc(g.CustomIcon).Ticks : "")
+            var key = "2|" /* raise it when the right-click menu changes */ + (g.CustomIcon != null ? g.CustomIcon + File.GetLastWriteTimeUtc(g.CustomIcon).Ticks : "")
                 + string.Join("|", g.Members.Select(m => Path.GetFileName(MemberIconFile(m))));
             return Path.Combine(Store.Dir("Icons"), "g-" + g.Id + "-" + Hash(key) + ".ico");
         }
@@ -211,6 +211,7 @@ namespace TaskStack
                     tasks.AddObject(Task(g.Members[i].Name, "--launch " + g.Id + " " + i, MemberIcon(g.Members[i])));
                 if (g.Members.Count > 0) tasks.AddObject(Separator());
                 if (g.Members.Count > 1) tasks.AddObject(Task("Open all", "--all " + g.Id, null));
+                if (g.Members.Count > 0) tasks.AddObject(Task("Focus on or off", "--focus " + g.Id, null));
                 tasks.AddObject(Task("Edit group", "--edit " + g.Id, null));
                 list.AddUserTasks(tasks);
                 list.CommitList();

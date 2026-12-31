@@ -76,6 +76,9 @@ namespace TaskStack
             NewWindow.Click += (s, e) => { var m = _choosing.Member; Dismiss(); _app.Open(m, true); };
             Back.Click += (s, e) => ShowApps();
             All.Click += (s, e) => { Dismiss(); _app.OpenAll(Group); };
+            // First, while this panel is still in front: see Switch.
+            FocusButton.Click += (s, e) => { _app.ToggleFocus(Group); Dismiss(); };
+            EndFocus.Click += (s, e) => { _app.EndFocus(); Dismiss(); };
             // Some programs, games above all, close without asking about unsaved work. So ask here.
             CloseAll.Click += (s, e) => { if (_sure) { Dismiss(); _app.CloseAll(Group); } else Ask(true); };
             _calm.Tick += (s, e) => Ask(false);
@@ -120,6 +123,11 @@ namespace TaskStack
             All.Visibility = _tiles.Count > 1 || Layout.Has(Group) && _tiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             All.ToolTip = Layout.Has(Group) ? "Opens every app and puts the windows where you saved them" : null;
             CloseAll.Visibility = _tiles.Any(t => t.Running) ? Visibility.Visible : Visibility.Collapsed;
+            bool focused = _app.Focus.IsOn(Group);
+            FocusButton.Visibility = !focused && _tiles.Any(t => t.Running) ? Visibility.Visible : Visibility.Collapsed;
+            FocusBar.Visibility = focused ? Visibility.Visible : Visibility.Collapsed;
+            int hidden = _app.Focus.Hidden;
+            FocusText.Text = "Focus is on." + (hidden == 0 ? "" : hidden == 1 ? " 1 window is minimized." : " " + hidden + " windows are minimized.");
             Ask(false);
             Arrange();
         }

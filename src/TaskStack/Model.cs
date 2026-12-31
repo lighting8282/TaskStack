@@ -74,6 +74,8 @@ namespace TaskStack
         [DataMember(Order = 4, EmitDefaultValue = false)] public bool NoUpdateCheck { get; set; }
         /// <summary>The newest version the user has been told about.</summary>
         [DataMember(Order = 5, EmitDefaultValue = false)] public string ToldAbout { get; set; }
+        /// <summary>Record which group is in use. Named for being on, as nobody should find this running without having asked for it.</summary>
+        [DataMember(Order = 6, EmitDefaultValue = false)] public bool Insights { get; set; }
         public Group Find(string id) => Groups.FirstOrDefault(g => g.Id == id);
     }
 

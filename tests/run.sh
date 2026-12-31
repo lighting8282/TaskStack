@@ -6,7 +6,7 @@ out="${1:-test-output}"; mkdir -p "$out"
 # The real groups must be exactly as they were when we finish.
 real() { find "$LOCALAPPDATA/TaskStack" -type f -exec md5sum {} + 2>/dev/null | sort; }
 before=$(real)
-parts="rules finding publishing screens moving clicks drags pulls cover panel backups layouts badges wheel program"
+parts="rules finding publishing screens moving clicks drags pulls cover panel backups layouts badges wheel focus insights program"
 for p in $parts; do
   ./bin/Release/net48/TaskStack.Tests.exe "$out" $p > /dev/null 2>&1 &
 done

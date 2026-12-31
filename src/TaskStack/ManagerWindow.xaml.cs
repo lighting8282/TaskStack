@@ -84,6 +84,7 @@ namespace TaskStack
             AutoStart.IsChecked = AutoStartEntry.Enabled;
             OnFlip(AutoStart, on => AutoStartEntry.Enabled = on);
             SettingsButton.Click += (s, e) => new SettingsWindow(app) { Owner = this }.ShowDialog();
+            InsightsButton.Click += (s, e) => new InsightsWindow(app) { Owner = this }.ShowDialog();
             SaveLayout.Click += (s, e) => KeepLayout();
             ForgetLayout.Click += (s, e) => { Layout.Forget(Current); _app.SaveConfig(); ShowLayout(); };
             UpdateButton.Click += async (s, e) => await InstallUpdate();

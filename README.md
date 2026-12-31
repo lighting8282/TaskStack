@@ -6,7 +6,7 @@ Puts several apps under one taskbar button on Windows 10.
 
 Needs 64-bit Windows 10, version 1903 or later. There is nothing else to install, and it doesn't need administrator rights. It hasn't been tried on Windows 11.
 
-1. Download `TaskStack-1.4.0.zip` from this repository's **Releases** page and extract it.
+1. Download `TaskStack-1.5.0.zip` from this repository's **Releases** page and extract it.
 2. Run `TaskStack.exe`. It isn't signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
 3. It copies itself to `%LOCALAPPDATA%\TaskStack` and runs from there, so you can delete the download afterwards.
 
@@ -26,7 +26,7 @@ With **Stack open windows under this button** on:
 | Click | Panel of the group's apps; pick an open one to switch to it. Click again to close it |
 | Point at it | Windows' own previews of the open windows |
 | Ctrl-click | Switches between the open windows |
-| Right-click | List of the apps, Open all, Edit group |
+| Right-click | List of the apps, Open all, Focus on or off, Edit group |
 | Turn the wheel | Goes through the open windows |
 | Middle-click | Switches to the last window used, and again to go back |
 
@@ -41,6 +41,49 @@ TaskStack keeps running next to the clock, because something has to notice new w
 - **Drag** apps to reorder them, or drag one out of the panel to remove it. **Undo** brings it back.
 - **Close all** closes the group's windows after a second click. Programs that ask about unsaved work still do; some, games above all, don't ask.
 - **Type** a letter to jump to an app, then press Enter.
+
+### Focus
+
+**Focus** in a group's panel minimizes every window that isn't in the group. **End focus** brings back exactly those, in the order they were. You can also right-click the group's button and choose **Focus on or off**.
+
+- Windows you had minimized yourself stay minimized. A window you bring back while Focus is on is yours again.
+- Windows you open while Focus is on are left alone.
+- Choosing Focus in another group moves it there. Quitting TaskStack or deleting the group ends it.
+
+### Work insights
+
+**Work insights** in the TaskStack window can record how long you spend in each group. **It's off until you switch it on.** It shows:
+
+- the time in each group today, or over the last 7 or 30 days
+- which groups pulled you away from others
+- how often you leave a group with Focus on and without it
+
+While it's recording, TaskStack's icon next to the clock says so when you point at it. What it notes is the group, the app in it and the time. It never notes window titles, files or websites, and apps outside your groups are only counted as "Other apps", without their names. Everything stays in a folder on your PC: TaskStack doesn't send it anywhere, and backups don't include it. **Delete all recorded data** removes it.
+
+It's meant for looking at your own work. Please don't switch it on for someone else without telling them.
+
+#### The exported data
+
+**Export for analysis** saves one CSV file with a row for every unbroken stretch in one app:
+
+| Column | Meaning |
+|---|---|
+| `start`, `end` | Local time, `yyyy-MM-dd HH:mm:ss` |
+| `utc_offset` | Local time's distance from UTC at the start, like `-05:00` |
+| `seconds` | Length. Use this rather than `end` minus `start`, which is an hour off when the clocks change |
+| `group_id`, `group` | The group. The id stays the same when you rename it. No id means "Other apps" |
+| `app` | The app's name in the group; empty for "Other apps" |
+| `focus_group_id`, `focus_group` | The group Focus was on, if any |
+| `ended` | `switched` to something else, `focus` turned on or off, `away`, or `stopped` recording |
+
+How it counts, so you can judge the numbers:
+
+- It looks at the front window once a second. Windows you pass for less than 2 seconds don't count as a switch.
+- The desktop, Start menu and taskbar count as the app before them for 15 seconds, then as "Other apps".
+- After 5 minutes without mouse or keyboard you're away, and the stretch ends at your last input. Locking the PC or sleep ends it too. While a program keeps the screen on, as videos, calls and most games do, you count as present for up to 2 hours without input.
+- An interruption is leaving a group and coming back within 10 minutes. It's counted for the first thing you went to.
+- An app that's in two groups counts for the one with Focus on, then the one you were in, then the first in the list.
+- Only one window is in front at a time. Reading on a second screen counts for the window you last clicked.
 
 ### Keyboard shortcuts
 
@@ -92,7 +135,8 @@ Either way the app keeps its name and any options its shortcut had.
 - Windows normally opens an app's right-click menu when you pull its icon up. While TaskStack runs, pulling picks the icon up instead; right-click still opens the menu.
 - While a program running as administrator is in front, TaskStack leaves the taskbar to Windows: icons can't be pulled or right-dragged onto things, and clicking a group with open windows switches windows instead of opening the panel.
 - Windows doesn't let programs read each other's badges, so TaskStack only sees flashing and numbers in titles. An app that shows a count only on its own icon gets no badge on the group.
-- **Close all** and the wheel only cover windows on the current virtual desktop. Windows of programs that run as administrator can't be closed or placed unless TaskStack runs as administrator too.
+- **Close all**, Focus and the wheel only cover windows on the current virtual desktop. Windows of programs that run as administrator can't be closed, placed or minimized unless TaskStack runs as administrator too.
+- Work insights knows apps by their program, so a website opened in your browser counts as the browser.
 - A website pinned from a browser may not be recognised when you drag it.
 - Windows that run as administrator can't be stacked unless TaskStack does too. The group shows a note when this happens.
 - Apps are matched by their program file. Two shortcuts that run the same program (say, two PowerShell scripts) stack together.
@@ -102,7 +146,7 @@ Either way the app keeps its name and any options its shortcut had.
 
 ## Where things are kept
 
-Everything is in `%LOCALAPPDATA%\TaskStack`: groups (`groups.json`, with the version before it in `groups.previous.json`), icons, shortcuts, automatic backups (`Backups`) and the copy of the program that the taskbar buttons run. **Start with Windows** adds one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+Everything is in `%LOCALAPPDATA%\TaskStack`: groups (`groups.json`, with the version before it in `groups.previous.json`), icons, shortcuts, automatic backups (`Backups`), what Work insights recorded (`Insights`, one CSV file a month) and the copy of the program that the taskbar buttons run. **Start with Windows** adds one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 To remove it: turn off **Start with Windows**, quit, unpin the groups and delete that folder.
 
@@ -115,7 +159,7 @@ Needs the .NET SDK (built with version 10), and Git Bash for the test script. Th
 
 The tests need at least three apps pinned to your taskbar. They run the real program on a hidden desktop with a separate data folder, so they don't touch your groups, pins or screen.
 
-That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 40 seconds. It uses a stand-in taskbar in the middle of the screen, a few small windows of its own and a separate data folder:
+That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 45 seconds. It uses a stand-in taskbar in the middle of the screen, a few small windows of its own and a separate data folder:
 
     mkdir -p test-output/live/home test-output/live/pins
     export TASKSTACK_HOME="$(cygpath -w "$PWD/test-output/live/home")" TASKSTACK_PINNED="$(cygpath -w "$PWD/test-output/live/pins")"

@@ -10,7 +10,7 @@ using TaskStack;
 using Forms = System.Windows.Forms;
 
 /// <summary>
-/// Moves the real mouse for about 40 seconds, so it's only run by hand, with the user's agreement:
+/// Moves the real mouse for about 45 seconds, so it's only run by hand, with the user's agreement:
 /// TaskStack.Tests.exe --live-mouse outputFolder. Everything happens on a stand-in taskbar in the middle
 /// of the screen. It stops at once if anything else is under the pointer or someone moves the mouse.
 /// </summary>

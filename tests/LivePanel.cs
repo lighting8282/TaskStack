@@ -31,10 +31,12 @@ internal static partial class Tests
         try
         {
             IntPtr one = Window(twin, "Live one", LiveX - 240), two = Window(twin, "Live two", LiveX), three = Window(third, "Live three", LiveX + 240);
+            var fourth = Path.Combine(_out, "FourthApp.exe"); File.Copy(Me, fourth, true); var outside = Window(fourth, "Live outside", LiveX + 480);
             var t = new Thread(() =>
             {
                 app = AppWith(g); ui = Dispatcher.CurrentDispatcher; Signals.Register = (w, i, m, k) => true;
                 var c = app.WatchTaskbar(true); c.IsBar = h => h == bar; c.ButtonsOf = h => icons;
+                app.Focus.All = () => new List<IntPtr> { one, two, three, outside }; // never the user's own windows
                 app.Listen(); app.Badges.ReadButtons = () => icons; app.Badges.BarAt = p => true;
                 signals = (Signals)typeof(App).GetField("_signals", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app);
                 ready.Set(); Dispatcher.Run();
@@ -89,6 +91,11 @@ internal static partial class Tests
             var x0 = Native.GetForegroundWindow(); Btn(0x20); Btn(0x40); Till(() => Native.GetForegroundWindow() != x0, 700); var x1 = Native.GetForegroundWindow(); Thread.Sleep(150); Btn(0x20); Btn(0x40); Till(() => Native.GetForegroundWindow() != x1, 700);
             Check(x1 != x0 && Native.GetForegroundWindow() == x0 && Panel() == null, "a middle click swaps between the last two");
 
+            Check(Open(), "the panel opens for Focus"); Click(Mid(() => app.Flyout.FocusButton));
+            Check(Till(() => Native.IsIconic(outside)) && !Native.IsIconic(one) && Till(() => new[] { one, two, three }.Contains(Native.GetForegroundWindow())) && Till(() => Panel() == null), "Focus minimizes the window outside the group and puts the group in front");
+            Check(Ui(() => app.Insights.What(Native.GetForegroundWindow()))?.FocusId == g.Id, "Work insights would see the group, with Focus on"); var kept = Native.GetForegroundWindow();
+            Check(Open(), "the panel opens to end it"); Click(Mid(() => app.Flyout.EndFocus)); Thread.Sleep(600); Check(!Native.IsIconic(outside) && Native.GetForegroundWindow() == kept, "End focus brings it back behind the window in use");
+
             // Does Windows really tell us about flashing?
             var idle = new[] { one, two, three }.First(h => h != Native.GetForegroundWindow()); var fl = new FLASHWINFO { Size = (uint)Marshal.SizeOf<FLASHWINFO>(), Window = idle, Flags = 3, Count = 2 }; FlashWindowEx(ref fl);
             Check(Till(() => Ui(() => app.WantsOf(idle == three ? single : pair)) == Badges.Flashing, 3000), "a window that really flashes is noticed"); Check(Till(() => Ui(() => app.Badges.Shown.Count) == 1, 2000), "and its group gets a badge");
@@ -98,7 +105,7 @@ internal static partial class Tests
         finally
         {
             foreach (var f in new uint[] { 1, 2, 4 }) if ((Native.GetAsyncKeyState((int)f) & 0x8000) != 0) Inject(LiveX + 5 * LiveW + 24, LiveY + 20, f == 1 ? 4u : f == 2 ? 0x10u : 0x40u);
-            ui?.Invoke(() => { app.Flyout?.Dismiss(); signals.Dispose(); app.Badges.Dispose(); ((TaskbarClicks)typeof(App).GetField("_clicks", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app)).Dispose(); app.Stacker.Dispose(); Shortcuts.Unpublish(g); });
+            ui?.Invoke(() => { app.Flyout?.Dismiss(); signals.Dispose(); app.Badges.Dispose(); app.Focus.Dispose(); ((TaskbarClicks)typeof(App).GetField("_clicks", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app)).Dispose(); app.Stacker.Dispose(); Shortcuts.Unpublish(g); });
             ui?.InvokeShutdown();
             foreach (var p in started) { if (!p.HasExited) p.Kill(); p.Dispose(); }
         }

@@ -24,6 +24,8 @@ namespace TaskStack
         private Signals _signals;
         private Badges _badges;
         private LayoutKeeper _layout;
+        private FocusMode _focus;
+        private Insights _insights;
         private System.Windows.Threading.DispatcherTimer _updateTimer;
 
         public Config Config { get; private set; }
@@ -48,15 +50,17 @@ namespace TaskStack
             Listen();
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Open TaskStack", null, (s, e) => ShowManager(null));
+            var endFocus = menu.Items.Add("End focus", null, (s, e) => EndFocus());
+            menu.Opening += (s, e) => endFocus.Visible = Focus.Group != null;
             menu.Items.Add("Quit and unstack windows", null, (s, e) => Shutdown());
             _tray = new Forms.NotifyIcon
             {
-                Text = "TaskStack", ContextMenuStrip = menu, Visible = true,
+                Text = TrayText, ContextMenuStrip = menu, Visible = true,
                 Icon = new System.Drawing.Icon(GetResourceStream(new Uri("Assets/TaskStack.ico", UriKind.Relative)).Stream, Forms.SystemInformation.SmallIconSize),
             };
             _tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ShowManager(null); };
             _tray.BalloonTipClicked += (s, e) => ShowManager(null);
-            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); _signals.Dispose(); _badges.Dispose(); _clicks.Dispose(); Stacker.Dispose(); };
+            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); Insights.Dispose(); Focus.Dispose(); _signals.Dispose(); _badges.Dispose(); _clicks.Dispose(); Stacker.Dispose(); };
             if (Store.LoadProblem != null) MessageBox.Show(Store.LoadProblem, "TaskStack");
             Run(args);
             RefreshIconsSoon();
@@ -84,11 +88,44 @@ namespace TaskStack
         internal void ApplySettings()
         {
             if (_clicks != null) _clicks.Gestures = !Config.NoGestures;
+            Insights.On = Config.Insights;
+            if (_tray != null) _tray.Text = TrayText;
+            if (Focus.Group != null && Config.Find(Focus.Group.Id) == null) Focus.End();
             _signals?.UseKeys(Config.NoHotkeys ? 0 : Config.Groups.Count);
             if (_badges != null) { _badges.On = !Config.NoBadges; _badges.Refresh(); }
         }
 
+        // Says so for as long as it's recording, without having to open anything.
+        private string TrayText => Config.Insights ? "TaskStack (recording Work insights)" : "TaskStack";
+
         internal Badges Badges => _badges;
+        internal FocusMode Focus => _focus ?? (_focus = new FocusMode(g => Stacker.WindowsOf(g)));
+        internal Insights Insights => _insights ?? (_insights = new Insights(() => Config, h => Stacker.OriginalAppId(h), Focus));
+
+        /// <summary>Minimises everything outside the group, or brings it back if that's been done.</summary>
+        public void ToggleFocus(Group g)
+        {
+            if (Focus.IsOn(g)) { EndFocus(); return; }
+            var front = FrontOf(g);
+            if (front == IntPtr.Zero) { ShowFlyout(g); return; } // nothing to focus on yet
+            Focus.Start(g);
+            WindowTools.Activate(front);
+        }
+
+        public void EndFocus()
+        {
+            if (Focus.Group == null) return;
+            var front = FrontOf(Focus.Group);
+            if (front != IntPtr.Zero && Native.IsIconic(front)) front = IntPtr.Zero;
+            Focus.End(front);
+            if (front != IntPtr.Zero) WindowTools.Activate(front);
+        }
+
+        private IntPtr FrontOf(Group g)
+        {
+            var windows = Stacker.WindowsOf(g);
+            return windows.Where(h => !Native.IsIconic(h)).Concat(windows).FirstOrDefault();
+        }
         internal ManagerWindow Manager => _manager;
         internal FlyoutWindow Flyout => _flyout;
         public int WantsOf(Member m) => _badges?.Of(m) ?? 0;
@@ -155,6 +192,7 @@ namespace TaskStack
                 case "--quit": Shutdown(); return;
                 case "--group" when group != null: ShowFlyout(group); return;
                 case "--all" when group != null: OpenAll(group); return;
+                case "--focus" when group != null: ToggleFocus(group); return;
                 case "--launch" when group != null && a.Length > 2 && int.TryParse(a[2], out int i) && i >= 0 && i < group.Members.Count:
                     Open(group.Members[i], false); return;
                 default: ShowManager(group?.Id); return;

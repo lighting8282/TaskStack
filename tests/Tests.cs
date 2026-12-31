@@ -89,6 +89,8 @@ internal static partial class Tests
                 if (On("layouts")) Layouts(desk);
                 if (On("badges")) Attention(desk);
                 if (On("wheel")) Wheel(desk);
+                if (On("focus")) Focusing(desk);
+                if (On("insights")) { Tracking(); Recording(); AddingUp(); InsightScreen(desk); }
                 if (On("program")) EndToEnd(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }
