@@ -189,6 +189,36 @@
         </Setter>
     </Style>
 
+    <Style x:Key="Menu" TargetType="ContextMenu">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="12"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="0,4"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/></Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="MenuEntry" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="b" Background="Transparent" Padding="14,7,24,7"><ContentPresenter ContentSource="Header"/></Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Press}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="MenuLine" TargetType="Separator">
+        <Setter Property="Template">
+            <Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="0,4" Background="{DynamicResource Line}"/></ControlTemplate></Setter.Value>
+        </Setter>
+    </Style>
+
     <Style TargetType="ToolTip">
         <Setter Property="Background" Value="#2B2B2B"/><Setter Property="Foreground" Value="#F3F3F3"/><Setter Property="BorderBrush" Value="#555"/><Setter Property="Padding" Value="8,5"/>
     </Style>

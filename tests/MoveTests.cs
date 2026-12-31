@@ -57,7 +57,8 @@ internal static partial class Tests
         var app = new App(); var cfg = new Config { Groups = { g } };
         typeof(App).GetProperty("Config").SetValue(app, cfg);
         typeof(App).GetProperty("Stacker").SetValue(app, new Stacker(cfg));
-        var lost = Linked(Put("gone", iconed), "Lost"); g.Members.Add(lost);
+        // A name of its own, or the same program left by an earlier run in a folder beside this one gets suggested.
+        var lost = Linked(Put("gone " + new string(Guid.NewGuid().ToString("N").Where(char.IsLetter).ToArray()), iconed), "Lost"); g.Members.Add(lost);
         File.Delete(lost.Exe); File.Delete(Path.Combine(root, "Lost.lnk"));
         var f = new FlyoutWindow(app, g); f.Show(); Pump(300);
         Check(f.Tiles.Items.Cast<Tile>().All(t => t.Missing), "the panel fades programs it can't find"); Shot(f, "flyout-moved.png"); f.Dismiss();

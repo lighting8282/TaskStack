@@ -72,6 +72,24 @@ namespace TaskStack
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
 
+        // ---- placing and closing windows ----
+        [StructLayout(LayoutKind.Sequential)] public struct WINDOWPLACEMENT { public int Size; public uint Flags, Show; public POINT Min, Max; public RECT Normal; }
+        [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
+        [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromRect(ref RECT r, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        // ---- keyboard shortcuts and news about other programs' windows ----
+        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanEx(char c, IntPtr layout);
+        [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int max, IntPtr[] list);
+        [DllImport("user32.dll")] public static extern bool RegisterShellHookWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool DeregisterShellHookWindow(IntPtr hwnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
+
         [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
 
         // ---- processes ----

@@ -1,4 +1,4 @@
-TaskStack 1.3.0
+TaskStack 1.4.0
 Puts several apps under one taskbar button on Windows 10 (64-bit, version 1903 or later).
 
 INSTALL
@@ -19,8 +19,14 @@ Point at it to see the open windows.
 To add another app, pull its icon straight up off the taskbar and drop it on the
 group's button. Drop it on another app's icon to make a new group of the two.
 
+MORE
+Right-click an app in the panel for more choices, or drag it to move or remove it.
+Turn the mouse wheel over a group to go through its open windows.
+Settings in the TaskStack window has shortcuts, badges and backups.
+
 UPDATE
-Run the newer TaskStack.exe. Your groups are kept.
+TaskStack tells you when there's a new version; choose Update in its window.
+Or run a newer TaskStack.exe yourself. Your groups are kept either way.
 
 REMOVE
 Turn off "Start with Windows", right-click the TaskStack icon next to the clock

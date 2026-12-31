@@ -100,6 +100,12 @@ namespace TaskStack
             else if (info.Exe != null && Native.IsWindow(h) && _blocked.Add(info.Exe)) BlockedChanged?.Invoke();
         }
 
+        /// <summary>Open windows of every app in a group, front-most first.</summary>
+        public List<IntPtr> WindowsOf(Group g) =>
+            WindowTools.TaskbarWindows()
+                .Where(h => { if (WindowTools.IsCloaked(h)) return false; var w = WindowTools.Describe(h, OriginalAppId(h)); return g.Members.Any(m => Matcher.Matches(m, w)); })
+                .ToList();
+
         /// <summary>Open windows for an app, front-most first.</summary>
         public List<IntPtr> WindowsOf(Member m) =>
             WindowTools.TaskbarWindows()

@@ -10,7 +10,7 @@ using TaskStack;
 using Forms = System.Windows.Forms;
 
 /// <summary>
-/// Moves the real mouse for about 15 seconds, so it's only run by hand, with the user's agreement:
+/// Moves the real mouse for about 40 seconds, so it's only run by hand, with the user's agreement:
 /// TaskStack.Tests.exe --live-mouse outputFolder. Everything happens on a stand-in taskbar in the middle
 /// of the screen. It stops at once if anything else is under the pointer or someone moves the mouse.
 /// </summary>
@@ -23,7 +23,7 @@ internal static partial class Tests
     {
         var f = new LiveForm { Log = log, Text = log, FormBorderStyle = Forms.FormBorderStyle.None, ShowInTaskbar = false, TopMost = true, BackColor = System.Drawing.Color.DimGray, StartPosition = Forms.FormStartPosition.Manual, Bounds = new System.Drawing.Rectangle(LiveX, LiveY, LiveW * 6, 40) };
         f.Paint += (s, e) => { for (int i = 0; i < 6; i++) e.Graphics.DrawRectangle(System.Drawing.Pens.White, i * LiveW, 0, LiveW - 1, 39); };
-        var end = new Forms.Timer { Interval = 60000 }; end.Tick += (s, e) => f.Close(); end.Start(); // never left behind
+        var end = new Forms.Timer { Interval = 120000 }; end.Tick += (s, e) => f.Close(); end.Start(); // never left behind
         Forms.Application.Run(f);
         return 0;
     }
@@ -47,6 +47,7 @@ internal static partial class Tests
     private static int LiveMouse(string folder)
     {
         Directory.CreateDirectory(folder); _out = Path.GetFullPath(folder);
+        OnlyOurFolders();
         var log = Path.Combine(_out, "live-bar.txt"); File.WriteAllText(log, "");
         // Start once the mouse has been left alone for two seconds.
         Native.GetCursorPos(out var home); int still = 0;
@@ -136,6 +137,7 @@ internal static partial class Tests
             Console.WriteLine($"  Windows never waited longer than {clicks.SlowestMs:0.0} ms for the mouse listener");
             Check(clicks.SlowestMs < 100, "the listener is quick enough");
             clicks.Dispose();
+            LivePanel(hwnd, icons, home);
         }
         catch (Exception ex) { Console.WriteLine("  FAIL  " + ex.Message); _failed++; }
         finally

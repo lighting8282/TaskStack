@@ -15,7 +15,9 @@ namespace TaskStack
     {
         public Group Group;
         public string Name => string.IsNullOrWhiteSpace(Group.Name) ? "Unnamed group" : Group.Name;
-        public string Summary => Group.Members.Count == 1 ? "1 app" : Group.Members.Count + " apps";
+        /// <summary>Its keyboard shortcut, or null.</summary>
+        public string Key;
+        public string Summary => (Group.Members.Count == 1 ? "1 app" : Group.Members.Count + " apps") + (Key != null ? " \u00B7 " + Key : "");
         public ImageSource Icon => Icons.ForGroup(Group, 64);
         public event PropertyChangedEventHandler PropertyChanged;
         public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -58,7 +60,7 @@ namespace TaskStack
             _app = app;
             InitializeComponent();
             Theme.Follow(this);
-            _groups = new ObservableCollection<GroupRow>(app.Config.Groups.Select(g => new GroupRow { Group = g }));
+            _groups = new ObservableCollection<GroupRow>(app.Config.Groups.Select(Row));
             GroupList.ItemsSource = _groups;
 
             _publish = Timer(500, Flush);
@@ -81,6 +83,10 @@ namespace TaskStack
             OnFlip(StackSwitch, on => { if (_loading) return; Current.StackWindows = on; ShowStackNote(); Changed(); });
             AutoStart.IsChecked = AutoStartEntry.Enabled;
             OnFlip(AutoStart, on => AutoStartEntry.Enabled = on);
+            SettingsButton.Click += (s, e) => new SettingsWindow(app) { Owner = this }.ShowDialog();
+            SaveLayout.Click += (s, e) => KeepLayout();
+            ForgetLayout.Click += (s, e) => { Layout.Forget(Current); _app.SaveConfig(); ShowLayout(); };
+            UpdateButton.Click += async (s, e) => await InstallUpdate();
             AppList.AddHandler(Button.ClickEvent, new RoutedEventHandler(OnAppButton));
             AppList.PreviewKeyDown += OnAppKey;
             DragOver += (s, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && Current != null ? DragDropEffects.Link : DragDropEffects.None; e.Handled = true; };
@@ -92,6 +98,65 @@ namespace TaskStack
 
             if (_groups.Count > 0) GroupList.SelectedIndex = 0;
             ShowGroup();
+            ShowUpdate();
+        }
+
+        private GroupRow Row(Group g) => new GroupRow { Group = g, Key = _app.KeyOf(g) };
+
+        /// <summary>The order of the groups or the choice of shortcuts changed.</summary>
+        public void ShowKeys()
+        {
+            foreach (var r in _groups) { var key = _app.KeyOf(r.Group); if (key != r.Key) { r.Key = key; r.Refresh(); } }
+        }
+
+        /// <summary>Shows all groups anew, after a backup was restored.</summary>
+        public void Reload()
+        {
+            var at = Current?.Id;
+            _groups.Clear();
+            foreach (var g in _app.Config.Groups) _groups.Add(Row(g));
+            GroupList.SelectedItem = _groups.FirstOrDefault(r => r.Group.Id == at) ?? _groups.FirstOrDefault();
+            ShowGroup();
+        }
+
+        public void ShowUpdate()
+        {
+            UpdateBar.Visibility = _app.Update != null ? Visibility.Visible : Visibility.Collapsed;
+            if (_app.Update == null) return;
+            UpdateText.Text = "TaskStack " + _app.Update.Version + " is available";
+            UpdateButton.IsEnabled = true;
+        }
+
+        private async System.Threading.Tasks.Task InstallUpdate()
+        {
+            UpdateButton.IsEnabled = false;
+            UpdateText.Text = "Downloading\u2026";
+            Flush();
+            try { await _app.InstallUpdate(); UpdateText.Text = "Installing\u2026"; }
+            catch (Exception ex) when (App.IsUpdateTrouble(ex) || ex is Win32Exception)
+            {
+                UpdateText.Text = "The update didn\u2019t work. " + ex.Message;
+                UpdateButton.IsEnabled = true;
+            }
+        }
+
+        // ---- window layout ----
+
+        private void ShowLayout()
+        {
+            bool has = Layout.Has(Current);
+            LayoutPanel.Visibility = Current.Members.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ForgetLayout.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            LayoutNote.Text = has ? "Open all puts the windows back where you saved them." : "Arrange the open windows, then save. Open all will put them back there.";
+        }
+
+        private void KeepLayout()
+        {
+            int n = Layout.Save(Current, _app.Stacker.WindowsOf);
+            if (n > 0) _app.SaveConfig();
+            ShowLayout();
+            LayoutNote.Text = n == 0 ? "None of these apps is open. Open them, put the windows where you want them, then save."
+                : "Saved " + (n == 1 ? "1 window" : n + " windows") + ". Open all puts " + (n == 1 ? "it" : "them") + " back there.";
         }
 
         private static void OnFlip(CheckBox box, Action<bool> act)
@@ -129,6 +194,7 @@ namespace TaskStack
             ShowIcon();
             ShowApps();
             ShowPinState();
+            ShowLayout();
         }
 
         private void ShowStackNote() => StackNote.Text = Current.StackWindows
@@ -215,7 +281,8 @@ namespace TaskStack
             while (_groups.Any(r => r.Group.Name == "Group " + n)) n++;
             var g = Group.Create("Group " + n);
             _app.Config.Groups.Add(g);
-            var row = new GroupRow { Group = g };
+            _app.ApplySettings(); // gives it its keyboard shortcut
+            var row = Row(g);
             _groups.Add(row);
             GroupList.SelectedItem = row;
             Add(picked);
@@ -246,12 +313,12 @@ namespace TaskStack
         public void Updated(Group g)
         {
             var row = _groups.FirstOrDefault(r => r.Group == g);
-            if (row == null) _groups.Add(new GroupRow { Group = g }); else row.Refresh();
+            if (row == null) _groups.Add(Row(g)); else row.Refresh();
             if (Current == null) GroupList.SelectedIndex = _groups.Count - 1;
-            if (Current == g) { ShowIcon(); ShowApps(); ShowPinState(); }
+            if (Current == g) { ShowIcon(); ShowApps(); ShowPinState(); ShowLayout(); }
         }
 
-        private void MembersChanged() { Changed(); ShowIcon(); ShowApps(); ShowPinState(); }
+        private void MembersChanged() { Changed(); ShowIcon(); ShowApps(); ShowPinState(); ShowLayout(); }
 
         private void OnAppButton(object s, RoutedEventArgs e)
         {
@@ -339,6 +406,7 @@ namespace TaskStack
             _groups.RemoveAt(_deletedAt);
             GroupList.SelectedIndex = Math.Min(_deletedAt, _groups.Count - 1);
             ShowGroup();
+            ShowKeys();
             UndoText.Text = pinned ? "Deleted. Right-click its taskbar button to unpin it." : "Deleted " + g.Name;
             UndoBar.Visibility = Visibility.Visible;
             _undoTimer.Stop();
@@ -354,9 +422,10 @@ namespace TaskStack
             UndoBar.Visibility = Visibility.Collapsed;
             int at = Math.Min(_deletedAt, _groups.Count);
             _app.Config.Groups.Insert(at, g);
-            _groups.Insert(at, new GroupRow { Group = g });
+            _groups.Insert(at, Row(g));
             GroupList.SelectedIndex = at;
             Changed();
+            ShowKeys();
         }
 
         private void ShowShortcut()

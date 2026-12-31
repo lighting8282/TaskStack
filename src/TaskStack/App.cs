@@ -21,6 +21,10 @@ namespace TaskStack
         private DateTime _lastFlyoutClosed;
         private int _flyoutClick; // which taskbar click opened the flyout; 0 if none did
         private TaskbarClicks _clicks;
+        private Signals _signals;
+        private Badges _badges;
+        private LayoutKeeper _layout;
+        private System.Windows.Threading.DispatcherTimer _updateTimer;
 
         public Config Config { get; private set; }
         public Stacker Stacker { get; private set; }
@@ -41,6 +45,7 @@ namespace TaskStack
             Config = Store.Load();
             Stacker = new Stacker(Config);
             WatchTaskbar(true);
+            Listen();
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Open TaskStack", null, (s, e) => ShowManager(null));
             menu.Items.Add("Quit and unstack windows", null, (s, e) => Shutdown());
@@ -50,11 +55,93 @@ namespace TaskStack
                 Icon = new System.Drawing.Icon(GetResourceStream(new Uri("Assets/TaskStack.ico", UriKind.Relative)).Stream, Forms.SystemInformation.SmallIconSize),
             };
             _tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ShowManager(null); };
-            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); _clicks.Dispose(); Stacker.Dispose(); };
+            _tray.BalloonTipClicked += (s, e) => ShowManager(null);
+            Exit += (s, e) => { _tray.Visible = false; _tray.Dispose(); _signals.Dispose(); _badges.Dispose(); _clicks.Dispose(); Stacker.Dispose(); };
             if (Store.LoadProblem != null) MessageBox.Show(Store.LoadProblem, "TaskStack");
             Run(args);
             RefreshIconsSoon();
+            // Once things have settled down after signing in, then a few times a day.
+            _updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            _updateTimer.Tick += async (s, e) =>
+            {
+                _updateTimer.Interval = TimeSpan.FromHours(6);
+                if (Config.NoUpdateCheck) return;
+                try { await LookForUpdate(); } catch (Exception ex) when (IsUpdateTrouble(ex)) { } // offline: try again later
+            };
+            _updateTimer.Start();
         }
+
+        /// <summary>Starts listening for keyboard shortcuts and for apps that want attention.</summary>
+        internal void Listen()
+        {
+            _signals = new Signals { Hotkey = HotkeyPressed };
+            _badges = new Badges(() => Config.Groups, Stacker.OriginalAppId);
+            _signals.Shell = _badges.Hear;
+            ApplySettings();
+        }
+
+        /// <summary>Brings everything that can be switched off in Settings in line with the choices made there.</summary>
+        internal void ApplySettings()
+        {
+            if (_clicks != null) _clicks.Gestures = !Config.NoGestures;
+            _signals?.UseKeys(Config.NoHotkeys ? 0 : Config.Groups.Count);
+            if (_badges != null) { _badges.On = !Config.NoBadges; _badges.Refresh(); }
+        }
+
+        internal Badges Badges => _badges;
+        internal ManagerWindow Manager => _manager;
+        internal FlyoutWindow Flyout => _flyout;
+        public int WantsOf(Member m) => _badges?.Of(m) ?? 0;
+        /// <summary>A group's keyboard shortcut, or null.</summary>
+        public string KeyOf(Group g) { int i = Config.Groups.IndexOf(g); return i >= 0 && _signals?.HasKey(i) == true ? Signals.NameOf(i) : null; }
+
+        private void HotkeyPressed(int i)
+        {
+            if (i >= Config.Groups.Count) return;
+            var g = Config.Groups[i];
+            if (_flyout?.Group == g) { _flyout.Dismiss(); return; }
+            _flyout?.Dismiss();
+            _lastFlyout = null;
+            _flyoutClick = 0;
+            ShowFlyout(g, AnchorOf(g));
+        }
+
+        /// <summary>The middle of a group's button, or of the bottom of the screen if it isn't on the taskbar.</summary>
+        private static Native.POINT AnchorOf(Group g)
+        {
+            // Explorer answers this; if it's busy, don't keep the user waiting.
+            var look = System.Threading.Tasks.Task.Run(() => { try { return Taskbar.Find(g.AppId); } catch (Exception ex) { Log(ex); return null; } });
+            if (look.Wait(500) && look.Result is TaskbarButton b) return new Native.POINT { X = (b.Rect.Left + b.Rect.Right) / 2, Y = (b.Rect.Top + b.Rect.Bottom) / 2 };
+            Native.GetCursorPos(out var p);
+            var mi = new Native.MONITORINFO { Size = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
+            Native.GetMonitorInfo(Native.MonitorFromPoint(p, 2), ref mi);
+            return new Native.POINT { X = (mi.Monitor.Left + mi.Monitor.Right) / 2, Y = mi.Monitor.Bottom - 1 };
+        }
+
+        // ---- updates ----
+
+        /// <summary>A newer version that was found, or null.</summary>
+        internal Updates.Update Update { get; private set; }
+        internal static bool IsUpdateTrouble(Exception ex) => ex is System.Net.WebException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException;
+
+        internal async System.Threading.Tasks.Task LookForUpdate()
+        {
+            Update = await System.Threading.Tasks.Task.Run(() => { Updates.CleanUp(); return Updates.Check(Updates.Current); });
+            _manager?.ShowUpdate();
+            if (Update == null || Config.ToldAbout == Update.Version.ToString()) return;
+            Config.ToldAbout = Update.Version.ToString(); // mention each version once
+            SaveConfig();
+            _tray?.ShowBalloonTip(10000, "TaskStack " + Update.Version + " is available", "Open TaskStack to install it.", Forms.ToolTipIcon.None);
+        }
+
+        /// <summary>Downloads the new version and runs it. It replaces this copy and starts again.</summary>
+        internal async System.Threading.Tasks.Task InstallUpdate()
+        {
+            var u = Update;
+            var exe = await System.Threading.Tasks.Task.Run(() => Updates.Download(u));
+            RunUpdate(exe);
+        }
+        internal Action<string> RunUpdate = exe => Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false })?.Dispose();
 
         /// <summary>Carries out a command line, ours or one passed on by a later launch.</summary>
         public void Run(string[] a)
@@ -64,6 +151,7 @@ namespace TaskStack
             switch (cmd)
             {
                 case "--agent": return;
+                case "--updated": _tray?.ShowBalloonTip(5000, "TaskStack is up to date", "This is version " + Updates.Current + ".", Forms.ToolTipIcon.None); return;
                 case "--quit": Shutdown(); return;
                 case "--group" when group != null: ShowFlyout(group); return;
                 case "--all" when group != null: OpenAll(group); return;
@@ -87,13 +175,13 @@ namespace TaskStack
             _manager.Activate();
         }
 
-        private void ShowFlyout(Group g)
+        private void ShowFlyout(Group g, Native.POINT? anchor = null)
         {
             // Clicking the taskbar button while its flyout is open first closes it (focus moved) and then
             // launches us again; treat that pair as "close".
             if (_lastFlyout == g.Id && (DateTime.UtcNow - _lastFlyoutClosed).TotalMilliseconds < 700) { _lastFlyout = null; return; }
             _flyout?.Dismiss();
-            _flyout = new FlyoutWindow(this, g);
+            _flyout = new FlyoutWindow(this, g, anchor);
             _flyout.Show();
             RefreshIconsSoon();
         }
@@ -108,6 +196,7 @@ namespace TaskStack
         {
             _clicks = new TaskbarClicks((id, click) => Dispatcher.BeginInvoke((Action)(() => TaskbarClick(id, click))), live);
             _clicks.Dragged = OnDrag;
+            _clicks.Gestured = (id, step) => Dispatcher.BeginInvoke((Action)(() => TaskbarGesture(id, step)));
             _clicks.Watch(Config.Groups);
             return _clicks;
         }
@@ -212,11 +301,17 @@ namespace TaskStack
         {
             if (g.Members.Any(x => x.SameAs(m))) return false;
             g.Members.Add(Catalog.Adopt(m));
+            Changed(g);
+            return true;
+        }
+
+        /// <summary>Saves a group that was changed outside its window and updates everything that shows it.</summary>
+        public void Changed(Group g)
+        {
             SaveConfig();
             _manager?.Updated(g);
-            // Drawing the group's new icon takes a moment; let the label appear first.
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() => { Publish(g); Stacker.Refresh(); }));
-            return true;
+            // Drawing the group's new icon takes a moment; let what the user is looking at come first.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() => { if (Config.Groups.Contains(g)) Publish(g); Stacker.Refresh(); }));
         }
 
         /// <summary>A left click on a group's button: open its panel, or close it if this button's is open.</summary>
@@ -229,6 +324,36 @@ namespace TaskStack
             if (g != null) ShowFlyout(g);
             if (_flyout == null) _clicks.Release(click); else _flyoutClick = click;
         }
+
+        /// <summary>The wheel (1 or -1) goes through the group's windows; a middle click (0) goes to the last used, and back.</summary>
+        private void TaskbarGesture(string appId, int step)
+        {
+            var g = Config.Groups.FirstOrDefault(x => x.AppId == appId);
+            if (g == null) return;
+            _flyout?.Dismiss();
+            var windows = Stacker.WindowsOf(g);
+            if (windows.Count == 0)
+            {
+                if (step == 0) { _lastFlyout = null; _flyoutClick = 0; ShowFlyout(g); }
+                return;
+            }
+            var next = NextWindow(windows, WindowTools.InFront(), step);
+            if (next != IntPtr.Zero) WindowTools.Activate(next);
+        }
+
+        /// <param name="windows">Front-most first.</param>
+        internal static IntPtr NextWindow(System.Collections.Generic.List<IntPtr> windows, IntPtr now, int step)
+        {
+            if (!windows.Contains(now)) return windows[0];
+            if (windows.Count == 1) return IntPtr.Zero;
+            if (step == 0) return windows.First(h => h != now);
+            // Switching changes which is in front, so the wheel needs an order that stays the same.
+            var fixedOrder = windows.OrderBy(h => (long)h).ToList();
+            return fixedOrder[(fixedOrder.IndexOf(now) + step + fixedOrder.Count) % fixedOrder.Count];
+        }
+
+        public void Close(Member m) { foreach (var h in Stacker.WindowsOf(m)) WindowTools.Close(h); }
+        public void CloseAll(Group g) { _layout?.Stop(); foreach (var h in Stacker.WindowsOf(g)) WindowTools.Close(h); }
 
         /// <summary>Switches to the app if it's open, otherwise starts it.</summary>
         public void Open(Member m, bool newWindow)
@@ -244,12 +369,27 @@ namespace TaskStack
             var closed = g.Members.Where(m => Stacker.WindowsOf(m).Count == 0).ToList();
             var missing = closed.Where(Repair.IsMissing).ToList();
             foreach (var m in closed.Except(missing)) Start(m);
+            _layout?.Stop();
+            _layout = Layout.Has(g) ? new LayoutKeeper(g, Stacker.WindowsOf, closed.Count > missing.Count) : null;
             if (missing.Count > 0) ShowManager(g.Id);
         }
 
-        private static void Start(Member m)
+        /// <summary>The app's program or file, if it's one that can be shown in a folder.</summary>
+        internal static string FileOf(Member m)
+        {
+            var f = m.Exe != null ? Repair.Existing(m.Exe) : m.Launch.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shortcuts.Read(m.Launch)?.Target : m.Launch;
+            return f != null && Path.IsPathRooted(f) && (File.Exists(f) || Directory.Exists(f)) ? f : null;
+        }
+
+        /// <summary>Windows only does this for ordinary programs, not for Store apps, folders or websites.</summary>
+        internal static bool CanRunAsAdmin(Member m) =>
+            FileOf(m) is string f && f.IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) < 0 &&
+            new[] { ".exe", ".bat", ".cmd" }.Contains(Path.GetExtension(f).ToLowerInvariant());
+
+        internal static void Start(Member m, bool asAdmin = false)
         {
             var psi = new ProcessStartInfo(m.Launch, m.Args ?? "") { UseShellExecute = true };
+            if (asAdmin) psi.Verb = "runas";
             // Many games look for their files in the current folder.
             if (Path.IsPathRooted(m.Launch) && !m.Launch.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
                 psi.WorkingDirectory = Path.GetDirectoryName(m.Launch) ?? "";
@@ -263,8 +403,23 @@ namespace TaskStack
 
         public void SaveConfig()
         {
+            Backup.Daily();
             Store.Save(Config);
             _clicks?.Watch(Config.Groups);
+            ApplySettings();
+        }
+
+        /// <summary>Puts groups from a backup back, after keeping a copy of how things are now.</summary>
+        internal System.Collections.Generic.List<Group> Restore(Backup.Contents from)
+        {
+            if (Config.Groups.Count > 0) Backup.Write(Config, Path.Combine(Backup.Folder, "Before restoring " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".zip"));
+            _flyout?.Dismiss();
+            var back = Backup.Restore(from, Config);
+            SaveConfig();
+            foreach (var g in back) Publish(g);
+            Stacker.Refresh();
+            _manager?.Reload();
+            return back;
         }
 
         /// <summary>Redraws the icons of groups whose programs were updated, once nothing else needs doing.</summary>

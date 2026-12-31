@@ -29,6 +29,7 @@ internal static partial class Tests
         if (a.Length > 1 && a[0] == "--bar") return FakeBar(a[1]);
         if (a.Length > 1 && a[0] == "--live-bar") return LiveBar(a[1]);
         if (a.Length == 2 && a[0] == "--live-mouse") return LiveMouse(a[1]);
+        if (a.Length == 1 && a[0] == "--real-update") return RealUpdate();
         if (a.Length == 1 && a[0] == "--open-now") return OpenNow();
         if (a.Length == 1 && a[0] == "--taskbar") return ReadTaskbar();
         var log = Path.Combine(Path.GetFullPath(a.Length > 0 ? a[0] : "test-output"), (a.Length > 1 ? a[1] : "all") + ".log");
@@ -66,6 +67,8 @@ internal static partial class Tests
         foreach (var f in Directory.GetFiles(realPins, "*.lnk")) File.Copy(f, Path.Combine(pins, Path.GetFileName(f)));
         OnlyOurFolders();
 
+        // Things started from a button carry on afterwards on this thread, as they do in the real program.
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         using (var desk = new HiddenDesktop { Folder = _out })
         {
             try
@@ -81,6 +84,11 @@ internal static partial class Tests
                 if (On("drags")) Drags(desk);
                 if (On("pulls")) Pulls();
                 if (On("cover")) OnTop(desk);
+                if (On("panel")) Panel(desk);
+                if (On("backups")) Backups();
+                if (On("layouts")) Layouts(desk);
+                if (On("badges")) Attention(desk);
+                if (On("wheel")) Wheel(desk);
                 if (On("program")) EndToEnd(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }
@@ -115,6 +123,7 @@ internal static partial class Tests
     private static int DummyWindow(string[] a)
     {
         var f = new System.Windows.Forms.Form { Text = a[1], Width = 200, Height = 100 };
+        if (a[1] == "Unsaved") f.FormClosing += (s, e) => e.Cancel = true; // as if it asked about unsaved work
         if (a.Length > 2) { var h = f.Handle; Native.SetWindowAppId(h, a[2]); }
         System.Windows.Forms.Application.Run(f);
         return 0;

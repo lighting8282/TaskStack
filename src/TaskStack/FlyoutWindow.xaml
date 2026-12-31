@@ -7,31 +7,62 @@
     <Window.Resources><ResourceDictionary Source="Styles.xaml"/></Window.Resources>
     <Border x:Name="Root" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Text}">
         <Border.RenderTransform><TranslateTransform x:Name="Slide"/></Border.RenderTransform>
-        <StackPanel>
-            <DockPanel Margin="14,6,4,0">
-                <Button x:Name="Edit" DockPanel.Dock="Right" Style="{StaticResource GlyphButton}" Content="&#xE70F;" ToolTip="Edit group" AutomationProperties.Name="Edit group"/>
-                <Button x:Name="All" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Open all"/>
-                <TextBlock x:Name="Heading" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-            </DockPanel>
-            <TextBlock x:Name="Empty" Style="{StaticResource Note}" Width="200" Margin="14,4,14,16" Text="This group has no apps yet."/>
-            <ItemsControl x:Name="Tiles" Margin="6,2,6,8" HorizontalAlignment="Center" KeyboardNavigation.DirectionalNavigation="Contained">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Style="{StaticResource Quiet}" Width="92" Height="88" Padding="4,10,4,0" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
-                            <Grid Width="84" Height="78" Opacity="{Binding Fade}">
-                                <Image Source="{Binding Icon}" Width="32" Height="32" VerticalAlignment="Top"/>
-                                <Border Width="16" Height="3" Margin="0,36,0,0" VerticalAlignment="Top" Background="{DynamicResource Mark}">
-                                    <Border.Style><Style TargetType="Border"><Style.Triggers>
-                                        <DataTrigger Binding="{Binding Running}" Value="False"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
-                                    </Style.Triggers></Style></Border.Style>
-                                </Border>
-                                <TextBlock Text="{Binding Name}" Margin="0,42,0,0" MaxHeight="32" LineHeight="16" LineStackingStrategy="BlockLineHeight" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-                            </Grid>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
+        <Grid>
+            <StackPanel x:Name="AppsPage">
+                <DockPanel Margin="14,6,4,0">
+                    <Button x:Name="Edit" DockPanel.Dock="Right" Style="{StaticResource GlyphButton}" Content="&#xE70F;" ToolTip="Edit group" AutomationProperties.Name="Edit group"/>
+                    <Button x:Name="CloseAll" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Close all"/>
+                    <Button x:Name="All" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="8,4" Content="Open all"/>
+                    <TextBlock x:Name="Heading" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <TextBlock x:Name="Empty" Style="{StaticResource Note}" Width="200" Margin="14,4,14,16" Text="This group has no apps yet."/>
+                <ItemsControl x:Name="Tiles" Margin="6,2,6,8" HorizontalAlignment="Center" Background="Transparent" KeyboardNavigation.DirectionalNavigation="Contained">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource Quiet}" Width="92" Height="88" Padding="4,10,4,0" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+                                <Grid Width="84" Height="78" Opacity="{Binding Fade}">
+                                    <Image Source="{Binding Icon}" Width="32" Height="32" VerticalAlignment="Top"/>
+                                    <Border Width="16" Height="3" Margin="0,36,0,0" VerticalAlignment="Top" Background="{DynamicResource Mark}">
+                                        <Border.Style><Style TargetType="Border"><Style.Triggers>
+                                            <DataTrigger Binding="{Binding Running}" Value="False"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
+                                        </Style.Triggers></Style></Border.Style>
+                                    </Border>
+                                    <Border Background="#C42B1C" CornerRadius="8" Height="{Binding BadgeSize}" MinWidth="{Binding BadgeSize}" Margin="50,-5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="{Binding BadgeShown}">
+                                        <TextBlock Text="{Binding Badge}" Foreground="White" FontSize="10" FontWeight="SemiBold" Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" Margin="0,42,0,0" MaxHeight="32" LineHeight="16" LineStackingStrategy="BlockLineHeight" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <DockPanel x:Name="UndoBar" Background="{DynamicResource Surface}" Visibility="Collapsed">
+                    <Button x:Name="Undo" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Undo" FontWeight="SemiBold" Padding="12,4"/>
+                    <TextBlock x:Name="UndoText" Margin="14,6,8,6" MaxWidth="320" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="WindowsPage" Width="300" Visibility="Collapsed">
+                <DockPanel Margin="4,6,14,2">
+                    <Button x:Name="Back" DockPanel.Dock="Left" Style="{StaticResource GlyphButton}" Content="&#xE72B;" ToolTip="Back to the group" AutomationProperties.Name="Back to the group"/>
+                    <TextBlock x:Name="WindowsHeading" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl x:Name="WindowList" KeyboardNavigation.DirectionalNavigation="Contained">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Quiet}" HorizontalContentAlignment="Left" Padding="14,8" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                    <TextBlock Text="{Binding Title}" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,4,0,0">
+                    <Button x:Name="NewWindow" Style="{StaticResource Quiet}" HorizontalContentAlignment="Left" Padding="14,8" Content="New window"/>
+                </Border>
+            </StackPanel>
+        </Grid>
     </Border>
 </Window>

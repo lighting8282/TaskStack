@@ -60,11 +60,23 @@ namespace TaskStack
         public static string FileName(string path) =>
             string.IsNullOrEmpty(path) ? "" : path.Substring(path.LastIndexOf('\\') + 1).ToLowerInvariant();
 
-        public static void Activate(IntPtr h)
+        /// <summary>
+        /// Closes a window as its own X would, so the program can still ask about unsaved work. If it's
+        /// waiting for an answer already, shows that instead.
+        /// </summary>
+        public static void Close(IntPtr h)
+        {
+            if (Native.IsWindowEnabled(h)) Native.PostMessage(h, 0x112, (IntPtr)0xF060, IntPtr.Zero); // WM_SYSCOMMAND, SC_CLOSE
+            else Activate(h);
+        }
+
+        /// <summary>Brings a window to the front. Tests on a desktop nobody sees, where that can't work, note it instead.</summary>
+        internal static Action<IntPtr> Activate = h =>
         {
             if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9); // SW_RESTORE
             Native.SetForegroundWindow(h);
-        }
+        };
+        internal static Func<IntPtr> InFront = Native.GetForegroundWindow;
     }
 
     /// <summary>Decides whether a window belongs to an app in a group.</summary>

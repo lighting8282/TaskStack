@@ -6,11 +6,11 @@ Puts several apps under one taskbar button on Windows 10.
 
 Needs 64-bit Windows 10, version 1903 or later. There is nothing else to install, and it doesn't need administrator rights. It hasn't been tried on Windows 11.
 
-1. Download `TaskStack-1.3.0.zip` from this repository's **Releases** page and extract it.
+1. Download `TaskStack-1.4.0.zip` from this repository's **Releases** page and extract it.
 2. Run `TaskStack.exe`. It isn't signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
 3. It copies itself to `%LOCALAPPDATA%\TaskStack` and runs from there, so you can delete the download afterwards.
 
-To update, run the newer `TaskStack.exe`. It replaces the old copy and keeps your groups. Groups point at programs on your own PC, so each person makes their own.
+TaskStack looks on GitHub for a newer version a few times a day and offers it in its window; nothing is installed until you choose **Update**. You can also run a newer `TaskStack.exe` yourself. Either way your groups are kept. Groups point at programs on your own PC, so each person makes their own.
 
 ## Use it
 
@@ -27,10 +27,40 @@ With **Stack open windows under this button** on:
 | Point at it | Windows' own previews of the open windows |
 | Ctrl-click | Switches between the open windows |
 | Right-click | List of the apps, Open all, Edit group |
+| Turn the wheel | Goes through the open windows |
+| Middle-click | Switches to the last window used, and again to go back |
 
 With it off, a click also opens the panel, but open windows keep their own buttons.
 
 TaskStack keeps running next to the clock, because something has to notice new windows. **Quit and unstack windows** gives every window its own button back. Turn on **Start with Windows** to have stacking ready after you sign in; otherwise it starts the first time you click a group.
+
+### In the panel
+
+- **Click** an app to open it or switch to it. If it has several windows open, you choose one from a list. Shift-click opens another window.
+- **Right-click** an app to open a new window, run it as administrator, show its file, close its windows or remove it from the group.
+- **Drag** apps to reorder them, or drag one out of the panel to remove it. **Undo** brings it back.
+- **Close all** closes the group's windows after a second click. Programs that ask about unsaved work still do; some, games above all, don't ask.
+- **Type** a letter to jump to an app, then press Enter.
+
+### Keyboard shortcuts
+
+Ctrl+Alt+1 opens the first group's panel, Ctrl+Alt+2 the second, up to 9. If one of your keyboard layouts types characters with those keys (AltGr counts as Ctrl+Alt), it's Ctrl+Alt+F1 to F9 instead. The TaskStack window shows each group's shortcut.
+
+### Window layouts
+
+Open a group's apps, put the windows where you want them, then choose **Save layout** in the TaskStack window. From then on **Open all** puts them back there, on any screen. Windows of apps that weren't open when you saved are left alone. Some programs insist on their own position, and games that fill the screen are never moved.
+
+### Badges
+
+A group's button gets a red mark when one of its apps flashes for attention, or a number when a window's title starts with one, like "(3) Inbox". The panel shows which app it is.
+
+### Settings
+
+**Settings** in the TaskStack window switches shortcuts, wheel and middle click, badges and the update check on or off. It also saves and restores backups:
+
+- A backup is one zip file with your groups, their icons, shortcuts and layouts.
+- Restoring puts those groups back as they were and leaves your other groups alone. Only restore a backup you trust, as its groups can start any program.
+- TaskStack also keeps a copy by itself, once a day before your first change, for the last 14 such days.
 
 ### Add an app from the taskbar
 
@@ -61,6 +91,8 @@ Either way the app keeps its name and any options its shortcut had.
 - Opening the panel with a click while the group has open windows relies on how Windows 10 labels taskbar buttons, and on taskbar buttons being combined. Where that isn't so, the click switches windows as usual; shift-click still opens the panel. Dragging icons onto things needs the same labels.
 - Windows normally opens an app's right-click menu when you pull its icon up. While TaskStack runs, pulling picks the icon up instead; right-click still opens the menu.
 - While a program running as administrator is in front, TaskStack leaves the taskbar to Windows: icons can't be pulled or right-dragged onto things, and clicking a group with open windows switches windows instead of opening the panel.
+- Windows doesn't let programs read each other's badges, so TaskStack only sees flashing and numbers in titles. An app that shows a count only on its own icon gets no badge on the group.
+- **Close all** and the wheel only cover windows on the current virtual desktop. Windows of programs that run as administrator can't be closed or placed unless TaskStack runs as administrator too.
 - A website pinned from a browser may not be recognised when you drag it.
 - Windows that run as administrator can't be stacked unless TaskStack does too. The group shows a note when this happens.
 - Apps are matched by their program file. Two shortcuts that run the same program (say, two PowerShell scripts) stack together.
@@ -70,7 +102,7 @@ Either way the app keeps its name and any options its shortcut had.
 
 ## Where things are kept
 
-Everything is in `%LOCALAPPDATA%\TaskStack`: groups (`groups.json`, with the version before it in `groups.previous.json`), icons, shortcuts and the copy of the program that the taskbar buttons run. **Start with Windows** adds one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+Everything is in `%LOCALAPPDATA%\TaskStack`: groups (`groups.json`, with the version before it in `groups.previous.json`), icons, shortcuts, automatic backups (`Backups`) and the copy of the program that the taskbar buttons run. **Start with Windows** adds one entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 To remove it: turn off **Start with Windows**, quit, unpin the groups and delete that folder.
 
@@ -83,8 +115,10 @@ Needs the .NET SDK (built with version 10), and Git Bash for the test script. Th
 
 The tests need at least three apps pinned to your taskbar. They run the real program on a hidden desktop with a separate data folder, so they don't touch your groups, pins or screen.
 
-That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 20 seconds. It uses a stand-in taskbar in the middle of the screen:
+That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 40 seconds. It uses a stand-in taskbar in the middle of the screen, a few small windows of its own and a separate data folder:
 
+    mkdir -p test-output/live/home test-output/live/pins
+    export TASKSTACK_HOME="$(cygpath -w "$PWD/test-output/live/home")" TASKSTACK_PINNED="$(cygpath -w "$PWD/test-output/live/pins")"
     tests/bin/Release/net48/TaskStack.Tests.exe --live-mouse test-output/live
 
 ## How stacking works

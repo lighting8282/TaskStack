@@ -36,7 +36,7 @@ namespace TaskStack
     /// are held back until it's clear what they're for. A click on a group is then sent to an invisible
     /// window we put over its button, which earns us the right to take the keyboard focus. Anything that
     /// isn't for us is handed on: the taskbar gets its click, right-click, or the drag that rearranges
-    /// its icons. Hovering and middle clicks are never held.
+    /// its icons. Hovering is never held. Turning the wheel or middle-clicking on a group is ours as well.
     /// Windows waits for the listening thread at every mouse event, including those we send, and gives
     /// up after a second. So that thread never sends any itself; a second one does.
     /// The mouse is only listened to while the pointer is on a taskbar, never inside a game.
@@ -66,6 +66,7 @@ namespace TaskStack
             _clicked = clicked;
             _watch = watch;
             _hookProc = OnMouse;
+            GroupAt = p => Hit(p, false);
             TargetAt = p => Under(p) is Snapshot s ? FindTarget(s.Buttons, p, _all) : null;
             AppAt = p => Under(p) is Snapshot s ? FindApp(s.Buttons, p) : null;
             // Own thread: the mouse must never wait for the rest of the program.
@@ -91,6 +92,13 @@ namespace TaskStack
         /// <summary>Told about each step of dragging an app, on a private thread.</summary>
         public Action<TaskbarDrag> Dragged = d => { };
 
+        /// <summary>
+        /// The wheel was turned over a group (1 for down, -1 for up) or it was middle-clicked (0). Comes on a
+        /// private thread, at a moment when we may bring another program's window to the front.
+        /// </summary>
+        public Action<string, int> Gestured = (id, step) => { };
+        public volatile bool Gestures = true;
+
         /// <summary>The panel opened by this click has closed, so uncover the button.</summary>
         public void Release(int click) => Post(() => { if (_cover.Click == click && !_cover.Pressed) _cover.Hide(); });
 
@@ -109,10 +117,13 @@ namespace TaskStack
         /// <summary>Hands a left press that was just a click back to the taskbar.</summary>
         internal Action<Native.POINT> ReplayLeft = SendClick;
         internal Action<Native.POINT> ReplayUp = SendUp;
+        internal Action<Native.POINT> SendGroupClick = SendClick;
         /// <summary>The group whose button is at a point.</summary>
         internal Func<Native.POINT, string> TargetAt;
         /// <summary>The app whose button is at a point.</summary>
         internal Func<Native.POINT, TaskbarButton> AppAt;
+        /// <summary>The group at a point if clicks on it are ours to take.</summary>
+        internal Func<Native.POINT, TaskbarButton> GroupAt;
         // Tests put a stand-in here, so they never touch the real taskbar.
         internal Func<IntPtr, bool> IsBar = Taskbar.IsBar;
         internal Func<IntPtr, List<TaskbarButton>> ButtonsOf = Taskbar.Buttons;
@@ -177,7 +188,7 @@ namespace TaskStack
                 if (code == 0)
                 {
                     var e = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(data);
-                    if (e.Extra != (IntPtr)Marker && Mouse((int)message, e.Point)) return (IntPtr)1;
+                    if (e.Extra != (IntPtr)Marker && Mouse((int)message, e.Point, (short)(e.Data >> 16))) return (IntPtr)1;
                 }
             }
             catch (Exception ex) { App.Log(ex); }
@@ -185,10 +196,10 @@ namespace TaskStack
             return Native.CallNextHookEx(IntPtr.Zero, code, message, data);
         }
 
-        private const int Move = 0x200, LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, MiddleDown = 0x207;
+        private const int Move = 0x200, LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, MiddleDown = 0x207, MiddleUp = 0x208, Wheel = 0x20A;
 
         /// <summary>Looks at a mouse event before anyone else gets it. True to keep it from them.</summary>
-        internal bool Mouse(int m, Native.POINT p)
+        internal bool Mouse(int m, Native.POINT p, int wheel = 0)
         {
             if (_eatUp != 0 && m == _eatUp) { _eatUp = 0; return true; }
             if (_held == null && m == LeftUp)
@@ -199,6 +210,7 @@ namespace TaskStack
                 // Pressed again without having been let go, for example after the lock screen: start over.
                 Cancel(); _held = null;
             }
+            if ((m == Wheel || m == MiddleDown) && Gesture(m, p, wheel)) return true;
             if (m != LeftDown && m != RightDown && m != MiddleDown || _cover.Pressed) return false;
             bool ours = _cover.Visible && Native.WindowFromPoint(p) == _cover.Handle;
             if (m == LeftDown && (ours || Down(0x11))) return false;
@@ -206,6 +218,29 @@ namespace TaskStack
             if (m == LeftDown && Hit(p, false) is TaskbarButton group) { Hold(group, p, false); return true; }
             if (m == MiddleDown || m == LeftDown && KeyHeld || !(Hit(p, true) is TaskbarButton app)) return false;
             Hold(app, p, m == RightDown);
+            return true;
+        }
+
+        private int _turned, _turnedAt, _steppedAt;
+
+        private bool Gesture(int m, Native.POINT p, int wheel)
+        {
+            if (!Gestures || _cover.Pressed || Down(0x11) || KeyHeld || !(GroupAt(p) is TaskbarButton b)) return false;
+            int step = 0, now = Environment.TickCount;
+            if (m == MiddleDown) _eatUp = MiddleUp;
+            else
+            {
+                // Touchpads turn in many small steps; a notch of an ordinary wheel is 120.
+                if (now - _turnedAt > 400 || Math.Sign(wheel) != Math.Sign(_turned)) _turned = 0;
+                _turnedAt = now;
+                _turned += wheel;
+                if (Math.Abs(_turned) < 120) return true;
+                step = _turned > 0 ? -1 : 1;
+                _turned = 0;
+                if (now - _steppedAt < 120) return true; // windows can't come up faster than that
+                _steppedAt = now;
+            }
+            Post(() => ClickCover(b, p, step));
             return true;
         }
 
@@ -284,14 +319,14 @@ namespace TaskStack
         }
 
         /// <summary>Opens a group: the click goes to the cover, so that the panel may take the focus.</summary>
-        private void ClickCover(TaskbarButton b, Native.POINT at)
+        private void ClickCover(TaskbarButton b, Native.POINT at, int? step = null)
         {
-            _cover.Show(b);
+            _cover.Show(b, step);
             var cover = _cover.Handle;
             Later(() =>
             {
-                if (Native.WindowFromPoint(at) == cover) SendClick(at);
-                else Post(() => { _cover.Hide(); _clicked(b.AppId, _cover.Click); });
+                if (Native.WindowFromPoint(at) == cover) SendGroupClick(at);
+                else Post(() => { _cover.Hide(); if (step != null) Gestured(b.AppId, step.Value); else _clicked(b.AppId, _cover.Click); });
             });
         }
 
@@ -426,6 +461,7 @@ namespace TaskStack
             private TaskbarButton _button;
             private Native.POINT _start;
             private bool _landed;
+            private int? _step; // the gesture this click stands for, if any
             private int _shownAt;
             public bool Visible { get; private set; }
             public bool Pressed { get; private set; }
@@ -443,9 +479,9 @@ namespace TaskStack
                 Native.SetLayeredWindowAttributes(Handle, 0, 1, 2); // can't be seen, but can be clicked
             }
 
-            public void Show(TaskbarButton b)
+            public void Show(TaskbarButton b, int? step = null)
             {
-                _button = b;
+                _button = b; _step = step;
                 Click++;
                 Visible = true;
                 _landed = false; _shownAt = Environment.TickCount;
@@ -489,7 +525,8 @@ namespace TaskStack
                         return;
                     case 0x202 when Pressed:
                         Pressed = false; Native.ReleaseCapture();
-                        _owner._clicked(_button.AppId, Click);
+                        if (_step is int step) { Hide(); _owner.Gestured(_button.AppId, step); }
+                        else _owner._clicked(_button.AppId, Click);
                         return;
                     case 0x215 when Pressed && m.LParam != Handle: // something else took the mouse
                         Hide();
@@ -521,6 +558,14 @@ namespace TaskStack
             var bars = new List<IntPtr>();
             Native.EnumWindows((h, _) => { if (IsBar(h)) bars.Add(h); return true; }, IntPtr.Zero);
             return bars;
+        }
+
+        /// <summary>Where a button is, looking first on the screen the pointer is on. Null if it isn't there.</summary>
+        public static TaskbarButton Find(string appId)
+        {
+            Native.GetCursorPos(out var p);
+            var here = Native.MonitorFromPoint(p, 2);
+            return Bars().OrderBy(b => Native.MonitorFromWindow(b, 2) == here ? 0 : 1).SelectMany(Buttons).FirstOrDefault(b => b.AppId == appId);
         }
 
         /// <summary>

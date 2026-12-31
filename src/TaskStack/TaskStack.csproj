@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <AssemblyTitle>TaskStack</AssemblyTitle>
     <Product>TaskStack</Product>
     <Description>Stack several apps under one taskbar button</Description>
@@ -23,6 +23,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.IO.Compression" />
     <Resource Include="Assets\TaskStack.ico" />
     <InternalsVisibleTo Include="TaskStack.Tests" />
   </ItemGroup>

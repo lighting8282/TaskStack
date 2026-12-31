@@ -20,6 +20,8 @@ namespace TaskStack
         [DataMember(Order = 3, EmitDefaultValue = false)] public string Exe { get; set; }
         /// <summary>The app's own AppUserModelID, when it has one.</summary>
         [DataMember(Order = 4, EmitDefaultValue = false)] public string AppId { get; set; }
+        /// <summary>Where its windows go when the whole group is opened. Null if no layout was saved.</summary>
+        [DataMember(Order = 5, EmitDefaultValue = false)] public List<Place> Places { get; set; }
 
         /// <summary>Same app? Used to avoid adding or listing something twice.</summary>
         public bool SameAs(Member o)
@@ -30,6 +32,17 @@ namespace TaskStack
             return Exe != null && Eq(Exe, o.Exe) && Eq(Name, o.Name);
         }
         private static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A window's position in screen pixels; for a maximised one, the size it goes back to.</summary>
+    [DataContract]
+    internal sealed class Place
+    {
+        [DataMember(Order = 0)] public int X { get; set; }
+        [DataMember(Order = 1)] public int Y { get; set; }
+        [DataMember(Order = 2)] public int Width { get; set; }
+        [DataMember(Order = 3)] public int Height { get; set; }
+        [DataMember(Order = 4, EmitDefaultValue = false)] public bool Maximised { get; set; }
     }
 
     [DataContract]
@@ -53,7 +66,14 @@ namespace TaskStack
     [DataContract]
     internal sealed class Config
     {
-        [DataMember] public List<Group> Groups { get; set; } = new List<Group>();
+        [DataMember(Order = 0)] public List<Group> Groups { get; set; } = new List<Group>();
+        // Named for being off, so a file from an older version turns everything on.
+        [DataMember(Order = 1, EmitDefaultValue = false)] public bool NoHotkeys { get; set; }
+        [DataMember(Order = 2, EmitDefaultValue = false)] public bool NoBadges { get; set; }
+        [DataMember(Order = 3, EmitDefaultValue = false)] public bool NoGestures { get; set; }
+        [DataMember(Order = 4, EmitDefaultValue = false)] public bool NoUpdateCheck { get; set; }
+        /// <summary>The newest version the user has been told about.</summary>
+        [DataMember(Order = 5, EmitDefaultValue = false)] public string ToldAbout { get; set; }
         public Group Find(string id) => Groups.FirstOrDefault(g => g.Id == id);
     }
 
@@ -88,24 +108,27 @@ namespace TaskStack
         }
         public static string LoadProblem { get; private set; }
 
-        private static Config Read(string file)
+        private static Config Read(string file) { using (var s = File.OpenRead(file)) return Read(s); }
+
+        internal static Config Read(Stream s)
         {
-            using (var s = File.OpenRead(file))
-            {
-                var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(s) ?? new Config();
-                c.Groups = c.Groups ?? new List<Group>();
-                foreach (var g in c.Groups) g.Members = g.Members ?? new List<Member>();
-                return c;
-            }
+            var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(s) ?? new Config();
+            c.Groups = c.Groups ?? new List<Group>();
+            foreach (var g in c.Groups) g.Members = g.Members ?? new List<Member>();
+            return c;
+        }
+
+        internal static void Write(Config c, Stream s)
+        {
+            using (var w = JsonReaderWriterFactory.CreateJsonWriter(s, Encoding.UTF8, false, true, "  "))
+                new DataContractJsonSerializer(typeof(Config)).WriteObject(w, c);
         }
 
         public static void Save(Config c)
         {
             Directory.CreateDirectory(Home);
             var tmp = ConfigFile + ".tmp";
-            using (var s = File.Create(tmp))
-            using (var w = JsonReaderWriterFactory.CreateJsonWriter(s, Encoding.UTF8, false, true, "  "))
-                new DataContractJsonSerializer(typeof(Config)).WriteObject(w, c);
+            using (var s = File.Create(tmp)) Write(c, s);
             // Swap in one step so a crash can't leave half a file, and keep the version before this one.
             if (File.Exists(ConfigFile)) File.Replace(tmp, ConfigFile, Path.Combine(Home, "groups.previous.json")); else File.Move(tmp, ConfigFile);
         }
