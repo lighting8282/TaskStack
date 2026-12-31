@@ -26,6 +26,9 @@ internal static partial class Tests
     private static int Main(string[] a)
     {
         if (a.Length > 1 && a[0] == "--window") return DummyWindow(a);
+        if (a.Length > 1 && a[0] == "--bar") return FakeBar(a[1]);
+        if (a.Length > 1 && a[0] == "--live-bar") return LiveBar(a[1]);
+        if (a.Length == 2 && a[0] == "--live-mouse") return LiveMouse(a[1]);
         if (a.Length == 1 && a[0] == "--open-now") return OpenNow();
         if (a.Length == 1 && a[0] == "--taskbar") return ReadTaskbar();
         var log = Path.Combine(Path.GetFullPath(a.Length > 0 ? a[0] : "test-output"), (a.Length > 1 ? a[1] : "all") + ".log");
@@ -76,6 +79,8 @@ internal static partial class Tests
                 if (On("moving")) Moving(desk);
                 if (On("clicks")) Clicks();
                 if (On("drags")) Drags(desk);
+                if (On("pulls")) Pulls();
+                if (On("cover")) OnTop(desk);
                 if (On("program")) EndToEnd(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }

@@ -77,7 +77,7 @@
             </CheckBox>
 
             <DockPanel DockPanel.Dock="Top" Margin="0,24,0,6">
-                <Button x:Name="AddButton" DockPanel.Dock="Right" Content="Add apps" ToolTip="You can also drag an app's taskbar icon onto the group's button with the right mouse button."/>
+                <Button x:Name="AddButton" DockPanel.Dock="Right" Content="Add apps" ToolTip="You can also pull an app's icon up off the taskbar and drop it on the group's button."/>
                 <TextBlock Style="{StaticResource H1}" Text="Apps in this group" VerticalAlignment="Center"/>
             </DockPanel>
 

@@ -6,7 +6,7 @@ Puts several apps under one taskbar button on Windows 10.
 
 Needs 64-bit Windows 10, version 1903 or later. There is nothing else to install, and it doesn't need administrator rights. It hasn't been tried on Windows 11.
 
-1. Download `TaskStack-1.2.0.zip` from this repository's **Releases** page and extract it.
+1. Download `TaskStack-1.3.0.zip` from this repository's **Releases** page and extract it.
 2. Run `TaskStack.exe`. It isn't signed, so Windows may say it protected your PC: choose **More info**, then **Run anyway**.
 3. It copies itself to `%LOCALAPPDATA%\TaskStack` and runs from there, so you can delete the download afterwards.
 
@@ -34,9 +34,16 @@ TaskStack keeps running next to the clock, because something has to notice new w
 
 ### Add an app from the taskbar
 
-Drag its icon onto the group's button with the **right** mouse button. A label by the pointer says which group it will join. Let go anywhere else, or press Esc, to cancel. A right-click without dragging opens the usual menu, and dragging with the left button still rearranges icons.
+Pull its icon straight up off the taskbar with the left mouse button, then drop it on:
 
-If the app is pinned, its own button stays until you unpin it.
+- **a group's button**, to add it to that group
+- **another app's icon**, to make a new group of the two. The folder with the group's shortcut opens, so you can pin it.
+
+A label by the pointer says what will happen. Let go anywhere else, or press Esc, to cancel. Dragging sideways still rearranges icons.
+
+You can also drag an icon straight onto a group with the **right** mouse button. A right-click without dragging opens the usual menu.
+
+If an app is pinned, its own button stays until you unpin it.
 
 ## When a program is updated
 
@@ -51,7 +58,9 @@ Either way the app keeps its name and any options its shortcut had.
 
 ## Limits
 
-- Opening the panel with a click while the group has open windows relies on how Windows 10 labels taskbar buttons, and on taskbar buttons being combined. Where that isn't so, the click switches windows as usual; shift-click still opens the panel. Dragging an icon onto a group needs the same labels.
+- Opening the panel with a click while the group has open windows relies on how Windows 10 labels taskbar buttons, and on taskbar buttons being combined. Where that isn't so, the click switches windows as usual; shift-click still opens the panel. Dragging icons onto things needs the same labels.
+- Windows normally opens an app's right-click menu when you pull its icon up. While TaskStack runs, pulling picks the icon up instead; right-click still opens the menu.
+- While a program running as administrator is in front, TaskStack leaves the taskbar to Windows: icons can't be pulled or right-dragged onto things, and clicking a group with open windows switches windows instead of opening the panel.
 - A website pinned from a browser may not be recognised when you drag it.
 - Windows that run as administrator can't be stacked unless TaskStack does too. The group shows a note when this happens.
 - Apps are matched by their program file. Two shortcuts that run the same program (say, two PowerShell scripts) stack together.
@@ -74,8 +83,14 @@ Needs the .NET SDK (built with version 10), and Git Bash for the test script. Th
 
 The tests need at least three apps pinned to your taskbar. They run the real program on a hidden desktop with a separate data folder, so they don't touch your groups, pins or screen.
 
+That desktop can't receive real mouse input. After changing how clicks or drags work, also run this and keep your hands off the mouse for about 20 seconds. It uses a stand-in taskbar in the middle of the screen:
+
+    tests/bin/Release/net48/TaskStack.Tests.exe --live-mouse test-output/live
+
 ## How stacking works
 
 The taskbar combines windows that share an *AppUserModelID*. TaskStack gives each group its own id, puts it on the pinned shortcut and sets it on the windows of the group's apps, remembering each window's original id so it can be restored.
 
-Clicking a button with open windows normally switches windows. To open the panel instead, TaskStack covers the button with an invisible window as the mouse button goes down. Right-dragging works the same way. It only listens to the mouse while the pointer is on a taskbar.
+Clicking a button with open windows normally switches windows. TaskStack holds back each press on a taskbar button until it's clear whether you're clicking, rearranging or pulling an icon off. It then opens the panel for a click on a group, and hands other clicks and rearranging on to the taskbar. It only listens to the mouse while the pointer is on a taskbar, or while you're dragging an icon from it.
+
+Windows waits for that listener at every mouse event and gives up after a second, so it must never send input itself; a separate thread does that.

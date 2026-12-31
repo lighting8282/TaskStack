@@ -112,11 +112,12 @@ namespace TaskStack
             return _clicks;
         }
 
-        // ---- right-dragging an app onto a group ----
+        // ---- dragging an app onto a group or another app ----
 
         private TaskbarDrag _nextDrag; // newest position not shown yet
         private TaskbarButton _dragged;
-        private Member _dragApp;
+        private Member _dragApp, _ontoApp;
+        private string _onto; // the button _ontoApp was looked up for
         private DragLabel _label;
 
         private void OnDrag(TaskbarDrag d)
@@ -134,8 +135,8 @@ namespace TaskStack
             {
                 EndDrag(0);
                 _dragged = d.Button;
-                _dragApp = null;
-                _label = new DragLabel { Glyph = null, Text = "Drop on a group" };
+                _dragApp = _ontoApp = null; _onto = null;
+                _label = new DragLabel { Glyph = null, Text = Hint(d) };
                 _label.Show();
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
                 {
@@ -145,12 +146,14 @@ namespace TaskStack
                 }));
             }
             var g = Config.Groups.FirstOrDefault(x => x.AppId == d.Target);
-            _label.Text = g == null ? "Drop on a group" : "Add to " + g.Name;
+            if (d.Onto != null && d.Onto.AppId != _onto) { _onto = d.Onto.AppId; _ontoApp = Catalog.FromButton(d.Onto, Stacker.OriginalAppId); }
+            _label.Text = g != null ? "Add to " + g.Name : d.Onto != null ? "Make a group with " + (_ontoApp?.Name ?? "this app") : Hint(d);
             _label.MoveTo(d.At);
             if (d.State != DragState.Dropped) return;
-            if (g == null) { EndDrag(0); return; }
+            if (g == null && d.Onto == null) { EndDrag(0); return; }
 
             var app = _dragApp ?? Catalog.FromButton(d.Button, Stacker.OriginalAppId);
+            if (g == null) { DropOnApp(app, _ontoApp); return; }
             if (app == null) _label.Text = "TaskStack can\u2019t tell which app that is. Right-click the group, choose Edit group, then Add apps.";
             else if (!AddTo(g, app)) _label.Text = app.Name + " is already in " + g.Name + ".";
             else
@@ -160,6 +163,42 @@ namespace TaskStack
             }
             EndDrag(app == null ? 6000 : 3000);
         }
+
+        private static string Hint(TaskbarDrag d) => d.Left ? "Drop on a group or another app" : "Drop on a group";
+
+        private void DropOnApp(Member app, Member onto)
+        {
+            if (app == null || onto == null) _label.Text = "TaskStack can\u2019t tell which app " + (app == null ? "you dragged" : "you dropped it on") + ". Open TaskStack and choose New group instead.";
+            else if (app.SameAs(onto)) { EndDrag(0); return; }
+            else
+            {
+                var g = MakeGroup(onto, app);
+                _label.Glyph = Icons.ForGroup(g, 48);
+                _label.Text = "Made the group \u201C" + g.Name + "\u201D. In the folder that opens, right-click its shortcut and choose Pin to taskbar.";
+            }
+            EndDrag(8000);
+        }
+
+        /// <summary>Makes a group of two apps and shows its shortcut, ready to be pinned.</summary>
+        private Group MakeGroup(Member first, Member second)
+        {
+            var g = Group.Create(first.Name + " and " + second.Name);
+            g.Members.Add(Catalog.Adopt(first));
+            g.Members.Add(Catalog.Adopt(second));
+            Config.Groups.Add(g);
+            SaveConfig();
+            _manager?.Updated(g);
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() => { Publish(g); Stacker.Refresh(); ShowShortcut(g); }));
+            return g;
+        }
+
+        /// <summary>Opens the folder with the group's shortcut selected, as only the user can pin it.</summary>
+        public void ShowShortcut(Group g)
+        {
+            if (Shortcuts.ShortcutOf(g) == null) Publish(g);
+            if (Shortcuts.ShortcutOf(g) is string file) Reveal(file);
+        }
+        internal Action<string> Reveal = file => Process.Start("explorer.exe", "/select,\"" + file + "\"")?.Dispose();
 
         /// <summary>Finishes the current drag, leaving its label up for a while to be read.</summary>
         private void EndDrag(int ms)

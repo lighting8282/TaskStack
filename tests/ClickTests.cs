@@ -71,6 +71,7 @@ internal static partial class Tests
         {
             var sw = Stopwatch.StartNew(); var b = Taskbar.Buttons(h);
             Console.WriteLine($"taskbar with {b.Count} buttons in {sw.ElapsedMilliseconds} ms");
+            if (b.Count > 0) Console.WriteLine($"  bar {b[0].Bar.Left},{b[0].Bar.Top} to {b[0].Bar.Right},{b[0].Bar.Bottom}; first button {b[0].Rect.Left},{b[0].Rect.Top} to {b[0].Rect.Right},{b[0].Rect.Bottom}");
             foreach (var x in b.Where(x => x.AppId.StartsWith(Group.AppIdPrefix))) Console.WriteLine($"  {x.AppId} at {x.Rect.Left},{x.Rect.Top} to {x.Rect.Right},{x.Rect.Bottom}");
         }
         var bar = Taskbar.Bars().FirstOrDefault();

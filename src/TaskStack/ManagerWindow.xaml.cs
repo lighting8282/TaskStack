@@ -242,10 +242,12 @@ namespace TaskStack
             MembersChanged();
         }
 
-        /// <summary>A group was changed from outside this window.</summary>
+        /// <summary>A group was changed or added from outside this window.</summary>
         public void Updated(Group g)
         {
-            _groups.FirstOrDefault(r => r.Group == g)?.Refresh();
+            var row = _groups.FirstOrDefault(r => r.Group == g);
+            if (row == null) _groups.Add(new GroupRow { Group = g }); else row.Refresh();
+            if (Current == null) GroupList.SelectedIndex = _groups.Count - 1;
             if (Current == g) { ShowIcon(); ShowApps(); ShowPinState(); }
         }
 
@@ -360,9 +362,7 @@ namespace TaskStack
         private void ShowShortcut()
         {
             Flush();
-            if (Shortcuts.ShortcutOf(Current) == null) _app.Publish(Current);
-            var file = Shortcuts.ShortcutOf(Current);
-            if (file != null) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + file + "\"");
+            _app.ShowShortcut(Current);
         }
 
         private void ChooseIcon()

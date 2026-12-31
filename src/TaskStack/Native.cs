@@ -63,6 +63,8 @@ namespace TaskStack
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
         [DllImport("user32.dll")] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc cb, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -80,6 +82,22 @@ namespace TaskStack
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
+
+        /// <summary>
+        /// Does a window belong to a program we may not control, such as one running as administrator?
+        /// Windows refuses to open those for more than their name.
+        /// </summary>
+        public static bool IsOutOfReach(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || GetWindowThreadProcessId(hwnd, out uint pid) == 0) return false;
+            return !CanOpen(pid);
+        }
+        internal static bool CanOpen(uint pid)
+        {
+            var h = OpenProcess(0x400, false, pid);
+            if (h != IntPtr.Zero) CloseHandle(h);
+            return h != IntPtr.Zero;
+        }
 
         /// <summary>The app id of a Store-packaged process, or null for ordinary programs.</summary>
         public static string PackagedAppId(uint pid)

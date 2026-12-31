@@ -57,12 +57,13 @@ internal static partial class Tests
         clicks.TargetAt = p => TaskbarClicks.FindTarget(bar, p, all);
         clicks.EscapeDown = () => esc;
         DragLabel Label() => (DragLabel)typeof(App).GetField("_label", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app);
-        IntPtr cover = IntPtr.Zero; TaskbarButton from = null;
-        void Mouse(uint msg, int x, int y) => Native.PostMessage(cover, msg, IntPtr.Zero, (IntPtr)(((y - from.Rect.Top) << 16) | ((x - from.Rect.Left) & 0xffff)));
-        void Press(TaskbarButton b) { from = b; var done = new System.Threading.ManualResetEvent(false); clicks.Post(() => { cover = clicks.Press(b); done.Set(); }); done.WaitOne(); Mouse(0x204, b.Rect.Left + 10, 510); }
+        // Events in the order they come; "kept" counts those the taskbar and other programs never saw.
+        int kept = 0;
+        void Mouse(uint msg, int x, int y) { var done = new System.Threading.ManualResetEvent(false); clicks.Post(() => { if (clicks.Mouse((int)msg, P(x, y))) kept++; done.Set(); }); done.WaitOne(); }
+        void Press(TaskbarButton b) { var done = new System.Threading.ManualResetEvent(false); clicks.Post(() => { clicks.Hold(b, P(b.Rect.Left + 10, 510), true); done.Set(); }); done.WaitOne(); }
 
         Press(app1); Mouse(0x200, 120, 520); Mouse(0x200, 135, 515); Mouse(0x205, 135, 515); Pump(200);
-        Check(menus == 1 && Label() == null && !clicks.Covering, "a shaky right-click still opens the usual menu");
+        Check(menus == 1 && Label() == null && !clicks.Holding, "a shaky right-click still opens the usual menu");
         Press(app1); Mouse(0x205, 110, 510); Press(app1); Mouse(0x205, 110, 510); Pump(200);
         Check(menus == 3, "quick right-clicks all get through");
 
@@ -76,7 +77,7 @@ internal static partial class Tests
         Check(one.Members.Count == 1 && one.Members[0].Name == "Twin (cheats)" && loose.Members.Count == 0, "letting go adds the app to that group");
         Check(l.Text == "Added Twin (cheats) to Games. You can unpin its own button now.", "the label says so: " + l.Text); Shot(l, "drag-added.png");
         Check(Store.Load().Groups[0].Members.Count == 1 && one.Members[0].Launch.StartsWith(Store.Home) && Shortcuts.ShortcutOf(one) != null, "it's saved, with the group's own copy of the shortcut");
-        Check(menus == 3 && !clicks.Covering, "no menu pops up after a drop");
+        Check(menus == 3 && !clicks.Holding, "no menu pops up after a drop");
 
         Press(app1); Mouse(0x200, 165, 515); Pump(300); l = Label(); Mouse(0x205, 165, 515); Pump(300);
         Check(one.Members.Count == 1 && l.Text == "Twin (cheats) is already in Games.", "dropping it again doesn't add it twice");
@@ -86,11 +87,11 @@ internal static partial class Tests
         Press(app1); Mouse(0x200, 200, 515); Pump(200); Mouse(0x200, 400, 300); Mouse(0x205, 400, 300); Pump(200);
         Check(loose.Members.Count == 0 && Label() == null, "letting go elsewhere cancels");
         Press(app1); Mouse(0x200, 200, 515); Pump(200); esc = true; Mouse(0x200, 201, 515); Pump(100); esc = false;
-        Check(Label() == null && clicks.Covering, "Esc cancels, and the button is held until the mouse is let go");
+        Check(Label() == null && clicks.Holding, "Esc cancels, and the button is held until the mouse is let go");
         Mouse(0x200, 202, 515); Mouse(0x205, 202, 515); Pump(200);
-        Check(loose.Members.Count == 0 && menus == 3 && Label() == null && !clicks.Covering, "after Esc nothing is added and no menu opens");
+        Check(loose.Members.Count == 0 && menus == 3 && Label() == null && !clicks.Holding, "after Esc nothing is added and no menu opens");
         Press(app1); Mouse(0x200, 200, 515); Mouse(0x201, 200, 515); Mouse(0x202, 200, 515); Mouse(0x205, 200, 515); Pump(200);
-        Check(loose.Members.Count == 0 && Label() == null && !clicks.Covering, "so does pressing the left button");
+        Check(loose.Members.Count == 0 && Label() == null && !clicks.Holding, "so does pressing the left button");
 
         // An open manager window keeps up.
         app.ShowManager(loose.Id); Pump(300);
