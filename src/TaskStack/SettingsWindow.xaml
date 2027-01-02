@@ -29,7 +29,7 @@
             </CheckBox>
 
             <TextBlock Style="{StaticResource H1}" Margin="0,26,0,0" Text="Backup"/>
-            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Saves your groups, icons and layouts in one file. TaskStack also keeps a copy by itself, once a day before your first change."/>
+            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Saves your groups, icons and layouts in one file. TaskStack also keeps a copy by itself, once a day before your first change. If you use profiles, a backup holds the groups of the one in use."/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="Save" Content="Save a backup"/>
                 <Button x:Name="Restore" Content="Restore a backup" Margin="8,0,0,0"/>

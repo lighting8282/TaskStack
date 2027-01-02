@@ -26,17 +26,25 @@ namespace TaskStack
         /// <summary>Another app under the pointer, or null. Only looked for in a left-drag.</summary>
         public TaskbarButton Onto;
         public bool Left;
+        /// <summary>It's being dragged along the taskbar, which moves it unless it's dropped on a group or another app.</summary>
+        public bool Sliding;
+        /// <summary>After it was dropped on another app while sliding: moves it to that app's place instead.</summary>
+        public Action Move;
+        /// <summary>Where the line goes that shows its new place, or null if it would stay where it is.</summary>
+        public Native.RECT? Line;
         public DragState State;
     }
 
     /// <summary>
     /// Makes a plain left click on a group's button open its panel even while the group has open
     /// windows, when the taskbar would switch windows instead, and lets apps be dragged onto groups:
-    /// with the right button, or pulled off the taskbar with the left. Presses on the taskbar's buttons
+    /// along the taskbar or pulled off it with the left button, or with the right. Presses on the taskbar's buttons
     /// are held back until it's clear what they're for. A click on a group is then sent to an invisible
     /// window we put over its button, which earns us the right to take the keyboard focus. Anything that
     /// isn't for us is handed on: the taskbar gets its click, right-click, or the drag that rearranges
-    /// its icons. Hovering is never held. Turning the wheel or middle-clicking on a group is ours as well.
+    /// its icons. An app that's dragged along the taskbar stays with us until it's let go, as only then
+    /// it's clear whether it goes into a group or to another place. Hovering is never held. Turning the
+    /// wheel or middle-clicking on a group is ours as well.
     /// Windows waits for the listening thread at every mouse event, including those we send, and gives
     /// up after a second. So that thread never sends any itself; a second one does.
     /// The mouse is only listened to while the pointer is on a taskbar, never inside a game.
@@ -54,6 +62,7 @@ namespace TaskStack
         private Cover _cover;
         private IntPtr _hook;
         private volatile bool _off; // the taskbar couldn't be read
+        private int _misses; // how many times in a row
 
         // Buttons of the taskbar the pointer was last on, read on a worker thread.
         private sealed class Snapshot { public IntPtr Bar; public int Time; public List<TaskbarButton> Buttons; }
@@ -68,6 +77,7 @@ namespace TaskStack
             _hookProc = OnMouse;
             GroupAt = p => Hit(p, false);
             TargetAt = p => Under(p) is Snapshot s ? FindTarget(s.Buttons, p, _all) : null;
+            RowOf = b => _seen is Snapshot s ? Row(s.Buttons, b) : null;
             AppAt = p => Under(p) is Snapshot s ? FindApp(s.Buttons, p) : null;
             // Own thread: the mouse must never wait for the rest of the program.
             var t = new Thread(Loop) { IsBackground = true, Name = "Taskbar clicks", Priority = ThreadPriority.AboveNormal };
@@ -116,7 +126,11 @@ namespace TaskStack
         internal Action<Native.POINT> ReplayRight = SendRightClick;
         /// <summary>Hands a left press that was just a click back to the taskbar.</summary>
         internal Action<Native.POINT> ReplayLeft = SendClick;
+        /// <summary>Has the taskbar move an icon from one place to another.</summary>
+        internal Action<Native.POINT, Native.POINT> ReplaySlide = SendSlide;
         internal Action<Native.POINT> ReplayUp = SendUp;
+        /// <summary>The buttons next to an app's, if they're in one plain row.</summary>
+        internal Func<TaskbarButton, List<TaskbarButton>> RowOf;
         internal Action<Native.POINT> SendGroupClick = SendClick;
         /// <summary>The group whose button is at a point.</summary>
         internal Func<Native.POINT, string> TargetAt;
@@ -163,9 +177,9 @@ namespace TaskStack
             if ((seen == null || seen.Bar != bar || Environment.TickCount - seen.Time > 400) && Interlocked.Exchange(ref _reading, 1) == 0)
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { _seen = new Snapshot { Bar = bar, Buttons = ButtonsOf(bar), Time = Environment.TickCount }; }
+                    try { _seen = new Snapshot { Bar = bar, Buttons = ButtonsOf(bar), Time = Environment.TickCount }; _misses = 0; }
                     catch (COMException) { } // Explorer is busy or restarting; the next look tries again
-                    catch (Exception ex) { App.Log(ex); _off = true; }
+                    catch (Exception ex) { if (_misses++ == 0) App.Log(ex); _off = _misses > 20; } // a slow answer now and then is fine
                     finally { _reading = 0; }
                 });
         }
@@ -202,6 +216,11 @@ namespace TaskStack
         internal bool Mouse(int m, Native.POINT p, int wheel = 0)
         {
             if (_eatUp != 0 && m == _eatUp) { _eatUp = 0; return true; }
+            if (_moving) // an icon is being moved on the user's behalf; it takes a moment
+            {
+                if (m == LeftDown || m == RightDown) _eatUp = m + 1;
+                return m == Move || m == LeftDown || m == RightDown;
+            }
             if (_held == null && m == LeftUp)
                 lock (_toSend) if (_handing) { _handedUp = OnScreen(p); return true; } // it goes after the drag we're about to hand on
             if (_held != null)
@@ -249,6 +268,8 @@ namespace TaskStack
         private TaskbarButton _held;
         private Native.POINT _heldAt;
         private bool _heldRight, _dragging, _cancelled;
+        private List<TaskbarButton> _row; // while it's dragged along the taskbar
+        private volatile bool _moving;
         private int _eatUp; // the end of a press nobody heard about
         private bool _handing; // a drag is about to be handed to the taskbar
         private Native.POINT? _handedUp; // and this is where the button was let go meanwhile
@@ -256,7 +277,7 @@ namespace TaskStack
         internal void Hold(TaskbarButton b, Native.POINT p, bool right)
         {
             _held = b; _heldAt = p; _heldRight = right;
-            _dragging = _cancelled = false;
+            _dragging = _cancelled = false; _row = null;
         }
 
         private bool Held(int m, Native.POINT p)
@@ -264,14 +285,23 @@ namespace TaskStack
             var b = _held;
             if (m == Move)
             {
-                if (_dragging || _cancelled) { }
+                if (_cancelled) { }
+                else if (_dragging)
+                {
+                    // Lifted well clear of the taskbar: from now on it's the same as being pulled off.
+                    if (_row != null && Away(b.Bar, p) > (Upright(b.Bar) ? b.Bar.Right - b.Bar.Left : b.Bar.Bottom - b.Bar.Top)) _row = null;
+                }
                 // Leaving the icon starts a right-drag, so a shaky right-click still opens the menu.
                 else if (_heldRight) _dragging = !Inside(b.Rect, p);
                 else
                 {
                     var move = IsGroup(b) ? JudgeGroup(_heldAt, p) : Judge(b, _heldAt, p);
-                    if (move == LeftMove.Rearranging) { _held = null; HandOver(_heldAt, p); return false; }
-                    _dragging = move == LeftMove.PulledOff;
+                    if (move == LeftMove.Rearranging)
+                    {
+                        if (!IsGroup(b)) _row = RowOf(b);
+                        if (_row == null) { _held = null; HandOver(_heldAt, p); return false; }
+                    }
+                    _dragging = move != LeftMove.Undecided;
                 }
                 CheckEscape();
                 if (_dragging && !_cancelled) Tell(p, DragState.Moving);
@@ -279,7 +309,16 @@ namespace TaskStack
             }
             if (m == (_heldRight ? RightUp : LeftUp))
             {
-                if (!_cancelled && _dragging) Tell(p, DragState.Dropped);
+                if (!_cancelled && _dragging)
+                {
+                    Tell(p, DragState.Dropped);
+                    if (_row != null && SlideTarget(p) == null && Over(_row, b, Onto(b.Bar, p)) == null && Goal(_row, b, p) is int to && _row[to] != b)
+                    {
+                        var goal = Middle(_row[to].Rect); var from = _heldAt;
+                        _moving = true;
+                        Later(() => { try { ReplaySlide(from, goal); } finally { _moving = false; } });
+                    }
+                }
                 _held = null;
                 var at = Inside(b.Rect, p) ? p : _heldAt;
                 if (_cancelled || _dragging) { }
@@ -339,10 +378,102 @@ namespace TaskStack
 
         private void CheckEscape() { if (_held != null && _dragging && !_cancelled && EscapeDown()) Cancel(); }
 
+        private string SlideTarget(Native.POINT p) => FindTarget(_row, Onto(_held.Bar, p), _all);
+
+        private static bool Upright(Native.RECT bar) => bar.Bottom - bar.Top > bar.Right - bar.Left; // on the left or right of the screen
+
+        /// <summary>How far a point is off a taskbar.</summary>
+        private static int Away(Native.RECT bar, Native.POINT p) =>
+            Upright(bar) ? Math.Max(bar.Left - p.X, p.X - bar.Right) : Math.Max(bar.Top - p.Y, p.Y - bar.Bottom);
+
+        /// <summary>The same spot along the taskbar for a pointer that has drifted off it a little.</summary>
+        private static Native.POINT Onto(Native.RECT bar, Native.POINT p) =>
+            Upright(bar) ? new Native.POINT { X = (bar.Left + bar.Right) / 2, Y = p.Y } : new Native.POINT { X = p.X, Y = (bar.Top + bar.Bottom) / 2 };
+
+        private static Native.POINT Middle(Native.RECT r) => new Native.POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
+
+        /// <summary>
+        /// The buttons on the same taskbar, in order, if they're all the same size and in one row. Anything else
+        /// (several rows, buttons with names on them) is left to the taskbar, which knows best how to rearrange it.
+        /// </summary>
+        internal static List<TaskbarButton> Row(List<TaskbarButton> buttons, TaskbarButton b)
+        {
+            bool upright = Upright(b.Bar);
+            int Size(Native.RECT r) => upright ? r.Bottom - r.Top : r.Right - r.Left;
+            var row = buttons.Where(x => x.Bar.Left == b.Bar.Left && x.Bar.Top == b.Bar.Top).OrderBy(x => upright ? x.Rect.Top : x.Rect.Left).ToList();
+            int own = row.FindIndex(x => x.AppId == b.AppId && x.Rect.Left == b.Rect.Left && x.Rect.Top == b.Rect.Top);
+            if (own < 0 || row.Count < 2 || row.Any(x => Math.Abs(Size(x.Rect) - Size(b.Rect)) > 2 || Math.Abs(upright ? x.Rect.Left - b.Rect.Left : x.Rect.Top - b.Rect.Top) > 2)) return null;
+            row[own] = b;
+            return row;
+        }
+
+        /// <summary>The place in the row that's nearest to a point.</summary>
+        internal static int Slot(List<TaskbarButton> row, TaskbarButton b, Native.POINT p)
+        {
+            bool upright = Upright(b.Bar);
+            int Off(TaskbarButton x) { var c = Middle(x.Rect); return Math.Abs(upright ? c.Y - p.Y : c.X - p.X); }
+            return Enumerable.Range(0, row.Count).OrderBy(i => Off(row[i])).First();
+        }
+
+        /// <summary>
+        /// The app an icon is being held on: the pointer is in the middle half of its button. Nearer to the
+        /// edge it's between two icons, and letting go moves it there. Null for groups and the icon itself.
+        /// </summary>
+        internal static TaskbarButton Over(List<TaskbarButton> row, TaskbarButton b, Native.POINT p)
+        {
+            var x = row[Slot(row, b, p)];
+            if (x == b || x.AppId == b.AppId || IsGroup(x) || !Inside(x.Rect, p)) return null;
+            var c = Middle(x.Rect);
+            return Upright(b.Bar) ? 4 * Math.Abs(p.Y - c.Y) <= x.Rect.Bottom - x.Rect.Top ? x : null : 4 * Math.Abs(p.X - c.X) <= x.Rect.Right - x.Rect.Left ? x : null;
+        }
+
+        /// <summary>The place in the row an icon gets when it's let go at a point: past every other icon whose middle it has passed.</summary>
+        internal static int Goal(List<TaskbarButton> row, TaskbarButton b, Native.POINT p) =>
+            row.Count(x => x != b && (Upright(b.Bar) ? Middle(x.Rect).Y < p.Y : Middle(x.Rect).X < p.X));
+
+        /// <summary>Moves an icon to where another one is. Time has passed since it was dropped, so they're looked up again.</summary>
+        private Action MoveTo(TaskbarButton b, TaskbarButton onto)
+        {
+            var bar = _seen?.Bar ?? IntPtr.Zero;
+            return () => Later(() =>
+            {
+                TaskbarButton from = b, to = onto;
+                if (bar != IntPtr.Zero)
+                {
+                    var now = ButtonsOf(bar);
+                    TaskbarButton Again(TaskbarButton x) => now.Where(y => y.AppId == x.AppId).OrderBy(y => Math.Abs(y.Rect.Left - x.Rect.Left) + Math.Abs(y.Rect.Top - x.Rect.Top)).FirstOrDefault();
+                    from = Again(b); to = Again(onto);
+                    if (from == null || to == null) return;
+                }
+                _moving = true;
+                try { ReplaySlide(Middle(from.Rect), Middle(to.Rect)); } finally { _moving = false; }
+            });
+        }
+
+        private static Native.RECT? LineAt(List<TaskbarButton> row, TaskbarButton b, int to)
+        {
+            int own = row.IndexOf(b);
+            if (to == own) return null;
+            var r = row[to].Rect;
+            int thick = Math.Max(3, (Upright(b.Bar) ? r.Bottom - r.Top : r.Right - r.Left) / 14), half = thick / 2;
+            if (Upright(b.Bar)) { int y = to < own ? r.Top : r.Bottom; return new Native.RECT { Left = r.Left, Right = r.Right, Top = y - half, Bottom = y - half + thick }; }
+            int x = to < own ? r.Left : r.Right;
+            return new Native.RECT { Left = x - half, Right = x - half + thick, Top = r.Top, Bottom = r.Bottom };
+        }
+
         private void Tell(Native.POINT at, DragState state)
         {
-            var d = new TaskbarDrag { Button = _held, At = at, State = state, Left = !_heldRight };
-            if (state != DragState.Cancelled)
+            var d = new TaskbarDrag { Button = _held, At = at, State = state, Left = !_heldRight, Sliding = _row != null };
+            if (_row != null)
+            {
+                if (state != DragState.Cancelled && (d.Target = SlideTarget(at)) == null)
+                {
+                    d.Onto = Over(_row, _held, Onto(_held.Bar, at));
+                    if (d.Onto == null) d.Line = LineAt(_row, _held, Goal(_row, _held, at));
+                    else if (state == DragState.Dropped) d.Move = MoveTo(_held, d.Onto);
+                }
+            }
+            else if (state != DragState.Cancelled)
             {
                 d.Target = TargetAt(at);
                 // Not for right-drags: a sloppy right-click could end on the icon next door.
@@ -405,6 +536,26 @@ namespace TaskStack
             // Windows knows about a press that landed on the cover, so that one has to end first.
             if ((Native.GetAsyncKeyState(swapped ? 2 : 1) & 0x8000) != 0) Send(At(from, up), At(from, down), At(to, 0));
             else Send(At(from, down), At(to, 0));
+        }
+
+        /// <summary>
+        /// Drags an icon as a hand would, in steps with pauses, so the taskbar can follow. The pointer goes
+        /// back to where the user has it.
+        /// </summary>
+        private static void SendSlide(Native.POINT from, Native.POINT to)
+        {
+            bool swapped = Forms.SystemInformation.MouseButtonsSwapped;
+            Native.GetCursorPos(out var hand);
+            int steps = Math.Max(4, Math.Min(12, (Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y)) / 24));
+            Send(At(from, swapped ? 0x8u : 0x2u));
+            try
+            {
+                for (int i = 1; i <= steps; i++) { Thread.Sleep(10); Send(At(new Native.POINT { X = from.X + (to.X - from.X) * i / steps, Y = from.Y + (to.Y - from.Y) * i / steps }, 0)); }
+                Thread.Sleep(40);
+            }
+            finally { Send(At(to, swapped ? 0x10u : 0x4u)); }
+            Thread.Sleep(10);
+            Send(At(hand, 0));
         }
 
         private static void SendUp(Native.POINT p) => Send(At(p, Forms.SystemInformation.MouseButtonsSwapped ? 0x10u : 0x4u));

@@ -19,7 +19,9 @@ namespace TaskStack
 
         public static void Write(Config config, string file)
         {
-            var copy = Clone(config);
+            var copy = Store.Clone(config);
+            // Pinned icons only make sense on this PC, so a backup holds the groups in use and no profiles.
+            copy.Profiles.Clear(); copy.Profile = null;
             var home = Store.Home.TrimEnd('\\') + "\\";
             var tmp = file + ".tmp";
             using (var s = File.Create(tmp))
@@ -83,7 +85,7 @@ namespace TaskStack
                 File.WriteAllBytes(to, f.Value);
             }
             string Unpack(string p) => p != null && p.StartsWith(Here, StringComparison.OrdinalIgnoreCase) ? Path.Combine(Store.Home, p.Substring(Here.Length)) : p;
-            var back = Clone(from.Config).Groups;
+            var back = Store.Clone(from.Config).Groups;
             foreach (var g in back)
             {
                 g.CustomIcon = Unpack(g.CustomIcon);
@@ -126,15 +128,6 @@ namespace TaskStack
                 var part = new byte[81920]; int n;
                 while ((n = s.Read(part, 0, part.Length)) > 0) { m.Write(part, 0, n); if (m.Length > MaxFile) throw new InvalidDataException("It holds a file that's too big."); }
                 return m.ToArray();
-            }
-        }
-
-        private static Config Clone(Config c)
-        {
-            using (var s = new MemoryStream())
-            {
-                Store.Write(c, s);
-                return Store.Read(new MemoryStream(s.ToArray()));
             }
         }
     }

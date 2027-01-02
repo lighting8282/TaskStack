@@ -50,6 +50,7 @@ namespace TaskStack
         private readonly DispatcherTimer _publish, _pinCheck, _undoTimer;
         private readonly HashSet<Group> _dirty = new HashSet<Group>();
         private Group _deleted;
+        private Pins.Change _made; // what deleting it did to the taskbar
         private int _deletedAt;
         private bool _loading;
 
@@ -73,8 +74,13 @@ namespace TaskStack
             NewButton.Click += (s, e) => NewGroup();
             EmptyNew.Click += (s, e) => NewGroup();
             AddButton.Click += (s, e) => AddApps();
-            DeleteButton.Click += (s, e) => DeleteGroup();
-            UndoButton.Click += (s, e) => UndoDelete();
+            DeleteButton.Click += async (s, e) =>
+            {
+                if (!Shortcuts.IsPinned(Current)) { await DeleteGroup(null); return; }
+                var ask = new DeleteWindow(Current) { Owner = this };
+                if (ask.ShowDialog() == true) await DeleteGroup(ask.Split);
+            };
+            UndoButton.Click += async (s, e) => await UndoDelete();
             PinButton.Click += (s, e) => ShowShortcut();
             IconButton.Click += (s, e) => ChooseIcon();
             ResetIcon.Click += (s, e) => { Current.CustomIcon = null; Changed(); ShowGroup(); };
@@ -84,6 +90,7 @@ namespace TaskStack
             AutoStart.IsChecked = AutoStartEntry.Enabled;
             OnFlip(AutoStart, on => AutoStartEntry.Enabled = on);
             SettingsButton.Click += (s, e) => new SettingsWindow(app) { Owner = this }.ShowDialog();
+            ProfilesButton.Click += (s, e) => new ProfilesWindow(app) { Owner = this }.ShowDialog();
             InsightsButton.Click += (s, e) => new InsightsWindow(app) { Owner = this }.ShowDialog();
             SaveLayout.Click += (s, e) => KeepLayout();
             ForgetLayout.Click += (s, e) => { Layout.Forget(Current); _app.SaveConfig(); ShowLayout(); };
@@ -110,10 +117,11 @@ namespace TaskStack
             foreach (var r in _groups) { var key = _app.KeyOf(r.Group); if (key != r.Key) { r.Key = key; r.Refresh(); } }
         }
 
-        /// <summary>Shows all groups anew, after a backup was restored.</summary>
+        /// <summary>Shows all groups anew, after a backup was restored or the profile changed.</summary>
         public void Reload()
         {
             var at = Current?.Id;
+            _undoTimer.Stop(); _deleted = null; UndoBar.Visibility = Visibility.Collapsed; // it belonged to the old list
             _groups.Clear();
             foreach (var g in _app.Config.Groups) _groups.Add(Row(g));
             GroupList.SelectedItem = _groups.FirstOrDefault(r => r.Group.Id == at) ?? _groups.FirstOrDefault();
@@ -266,7 +274,7 @@ namespace TaskStack
             _publish.Start();
         }
 
-        private void Flush()
+        internal void Flush()
         {
             _publish.Stop();
             foreach (var g in _dirty.ToList()) if (_app.Config.Groups.Contains(g)) _app.Publish(g);
@@ -394,30 +402,58 @@ namespace TaskStack
             (AppList.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem)?.Focus();
         }
 
-        private void DeleteGroup()
+        /// <param name="split">Whether its apps get their own taskbar buttons again. Null if it isn't on the taskbar.</param>
+        internal async System.Threading.Tasks.Task DeleteGroup(bool? split)
         {
             var g = Current;
-            _deletedAt = GroupList.SelectedIndex;
-            _deleted = g;
-            bool pinned = Shortcuts.IsPinned(g);
+            if (g == null || _app.Switching) return;
+            Flush();
+            int at = GroupList.SelectedIndex, place = _app.Config.Groups.IndexOf(g);
+            Pins.Change made = null;
+            bool back = true;
+            if (split != null)
+                try
+                {
+                    made = Pins.Replace(g, split.Value);
+                    if (made.Failed.Count > 0 && made.Failed.Count == g.Members.Count) throw new System.IO.IOException("None of its apps can be put on the taskbar. To delete it anyway, choose Leave no icons.");
+                    _app.Config.Groups.Remove(g);
+                    _app.Stacker.Refresh(); // before Explorer looks at the windows, so they get their own buttons
+                    Say("Changing the taskbar. It\u2019ll be back in a few seconds.", false);
+                    back = await _app.PutBar(made.Before, made.After);
+                }
+                catch (Exception ex) when (App.IsProfileTrouble(ex))
+                {
+                    App.Log(ex);
+                    made?.Forget();
+                    if (!_app.Config.Groups.Contains(g)) { _app.Config.Groups.Insert(place, g); _app.Stacker.Refresh(); }
+                    Say("The group wasn\u2019t deleted. " + ex.Message, false);
+                    return;
+                }
             _app.Config.Groups.Remove(g);
             _app.SaveConfig();
             Shortcuts.Unpublish(g);
             _app.Stacker.Refresh();
-            _groups.RemoveAt(_deletedAt);
-            GroupList.SelectedIndex = Math.Min(_deletedAt, _groups.Count - 1);
+            _deleted = g; _deletedAt = at; _made = made;
+            _groups.RemoveAt(at);
+            GroupList.SelectedIndex = Math.Min(at, _groups.Count - 1);
             ShowGroup();
             ShowKeys();
-            UndoText.Text = pinned ? "Deleted. Right-click its taskbar button to unpin it." : "Deleted " + g.Name;
+            Say(!back ? App.NotBack : made?.Failed.Count > 0 ? "Deleted. These can\u2019t be put on the taskbar: " + string.Join(", ", made.Failed) : "Deleted " + g.Name, true);
+        }
+
+        private void Say(string text, bool undo)
+        {
+            UndoText.Text = text;
+            UndoButton.Visibility = undo ? Visibility.Visible : Visibility.Collapsed;
             UndoBar.Visibility = Visibility.Visible;
             _undoTimer.Stop();
             _undoTimer.Start();
         }
 
-        private void UndoDelete()
+        internal async System.Threading.Tasks.Task UndoDelete()
         {
             var g = _deleted;
-            if (g == null) return;
+            if (g == null || _app.Switching) return;
             _undoTimer.Stop();
             _deleted = null;
             UndoBar.Visibility = Visibility.Collapsed;
@@ -426,6 +462,17 @@ namespace TaskStack
             _groups.Insert(at, Row(g));
             GroupList.SelectedIndex = at;
             Changed();
+            Flush(); // its picture has to be there before its button is
+            if (_made != null)
+                try
+                {
+                    var now = PinnedBar.Read();
+                    if (!_made.StillFits(now)) throw new System.IO.IOException("Your taskbar has changed since.");
+                    Say("Changing the taskbar. It\u2019ll be back in a few seconds.", false);
+                    if (await _app.PutBar(now, _made.Before)) UndoBar.Visibility = Visibility.Collapsed; else Say(App.NotBack, false);
+                }
+                catch (Exception ex) when (App.IsProfileTrouble(ex)) { App.Log(ex); Say("The group is back, but not its button. " + ex.Message + " Choose Show shortcut to pin it again.", false); }
+            ShowPinState();
             ShowKeys();
         }
 

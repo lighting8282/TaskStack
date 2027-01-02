@@ -23,8 +23,9 @@ The app answers the first. It also collects the data to study the second.
 
 - **Groups:** one taskbar button per task. Click it to open an app or switch to one that's open.
 - **Focus:** minimizes every window that isn't part of the task, then brings back exactly those.
+- **Profiles:** switches between whole taskbars, such as one for work and one for study. Each has its own groups and single icons.
 - **Layouts:** opens a group's apps with their windows where you saved them.
-- **Everyday tools:** drag an icon off the taskbar onto a group, use keyboard shortcuts, scroll through a group's windows, see which group wants attention, and back up your groups.
+- **Everyday tools:** drag an icon onto a group, or onto another icon to make one, use keyboard shortcuts, scroll through a group's windows, see which group wants attention, and back up your groups.
 
 ### Work insights
 
@@ -67,14 +68,16 @@ Microsoft's free PowerToys includes Workspaces, which also opens a set of apps i
 | No input for 5 minutes counts as away, unless a program keeps the screen on | Otherwise lunch counts as work, or a video call counts as absence. |
 | An interruption is leaving a task and returning within 10 minutes | This separates being pulled away from moving on. The cutoff is a judgment call, and the exported data lets you try others. |
 | Focus minimizes windows instead of closing them | The programs keep running, so unsaved work stays as it was. |
+| Switching profiles restarts Explorer, the program that draws the taskbar | Windows has no official way to change the pinned icons. TaskStack checks the data first, keeps a copy, and puts everything back if a switch fails. |
+| Deleting a group asks what to leave on the taskbar | Some people want the separate icons back, others want them gone. Guessing would be wrong for one of them. |
 | **Close all** needs a second click | Some programs close without asking about unsaved work. |
 
 ## How it was checked
 
-- **361 automated checks** run the program on a hidden desktop with its own data folder.
-- **35 more checks use the real mouse** on a stand-in taskbar.
+- **507 automated checks** run the program on a hidden desktop with its own data folder.
+- **38 more checks use the real mouse** on a stand-in taskbar.
 - **The time log has to add up:** 200 random simulated days must match to the second, with no gaps or overlaps.
-- **Version 1.5.0** was tested again from a fresh copy of the code, and the public download was compared with the tested file.
+- **Version 1.6.0** was tested again from a fresh copy of the code, and the public download was compared with the tested file.
 
 ### What the tests missed
 
@@ -106,6 +109,7 @@ My part was deciding what to build and judging whether it worked:
 
 - **Windows 11 is untested.** TaskStack is built and tested for Windows 10.
 - It has been tested on one PC.
+- Profiles, and removing a deleted group's button, rely on data Microsoft doesn't document. A Windows update could stop them from working.
 - The program isn't signed, so Windows may warn you when you first run it.
 - Websites opened in a browser count as the browser, not as separate apps.
 - Each person makes their own groups. There's no way yet to share a ready-made group with a team.
@@ -114,7 +118,7 @@ The [guide](docs/guide.md#limits) has the full list.
 
 ## Install
 
-1. Download `TaskStack-1.5.0.zip` from the [latest release](https://github.com/lighting8282/TaskStack/releases/latest) and extract it.
+1. Download `TaskStack-1.6.0.zip` from the [latest release](https://github.com/lighting8282/TaskStack/releases/latest) and extract it.
 2. Run `TaskStack.exe`. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
 3. Choose **New group**, tick your apps, and follow the steps to pin the group.
 

@@ -76,7 +76,24 @@ namespace TaskStack
         [DataMember(Order = 5, EmitDefaultValue = false)] public string ToldAbout { get; set; }
         /// <summary>Record which group is in use. Named for being on, as nobody should find this running without having asked for it.</summary>
         [DataMember(Order = 6, EmitDefaultValue = false)] public bool Insights { get; set; }
+        /// <summary>Whole taskbars to switch between. Empty until the first one is made.</summary>
+        [DataMember(Order = 7, EmitDefaultValue = false)] public List<Profile> Profiles { get; set; } = new List<Profile>();
+        /// <summary>Id of the profile in use. Its groups are the ones in <see cref="Groups"/>.</summary>
+        [DataMember(Order = 8, EmitDefaultValue = false)] public string Profile { get; set; }
         public Group Find(string id) => Groups.FirstOrDefault(g => g.Id == id);
+    }
+
+    /// <summary>A taskbar of its own: its groups are kept here, its pinned icons in the Profiles folder.</summary>
+    [DataContract]
+    internal sealed class Profile
+    {
+        [DataMember(Order = 0)] public string Id { get; set; }
+        [DataMember(Order = 1)] public string Name { get; set; }
+        /// <summary>Its groups while another profile is in use; null while this one is.</summary>
+        [DataMember(Order = 2, EmitDefaultValue = false)] public List<Group> Groups { get; set; }
+
+        public string Label => string.IsNullOrWhiteSpace(Name) ? "Unnamed profile" : Name;
+        public static Profile Create(string name) => new Profile { Id = Guid.NewGuid().ToString("N").Substring(0, 12), Name = name };
     }
 
     /// <summary>Where things live on disk, and loading/saving the config.</summary>
@@ -116,8 +133,23 @@ namespace TaskStack
         {
             var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(s) ?? new Config();
             c.Groups = c.Groups ?? new List<Group>();
-            foreach (var g in c.Groups) g.Members = g.Members ?? new List<Member>();
+            c.Profiles = c.Profiles ?? new List<Profile>();
+            foreach (var p in c.Profiles) if (p.Id != c.Profile) p.Groups = p.Groups ?? new List<Group>();
+            if (c.Profiles.Count > 0 && c.Profiles.All(p => p.Id != c.Profile))
+            {
+                // Whatever happened to it, the taskbar in use has to belong to a profile.
+                var p = Profile.Create("My taskbar");
+                c.Profiles.Insert(0, p);
+                c.Profile = p.Id;
+            }
+            foreach (var g in c.Groups.Concat(c.Profiles.SelectMany(p => p.Groups ?? new List<Group>()))) g.Members = g.Members ?? new List<Member>();
             return c;
+        }
+
+        /// <summary>A copy that shares nothing with the original.</summary>
+        internal static Config Clone(Config c)
+        {
+            using (var s = new MemoryStream()) { Write(c, s); return Read(new MemoryStream(s.ToArray())); }
         }
 
         internal static void Write(Config c, Stream s)

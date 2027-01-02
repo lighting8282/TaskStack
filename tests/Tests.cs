@@ -29,6 +29,9 @@ internal static partial class Tests
         if (a.Length > 1 && a[0] == "--bar") return FakeBar(a[1]);
         if (a.Length > 1 && a[0] == "--live-bar") return LiveBar(a[1]);
         if (a.Length == 2 && a[0] == "--live-mouse") return LiveMouse(a[1]);
+        if (a.Length == 2 && a[0] == "--live-switch") return LiveSwitch(a[1]);
+        if (a.Length == 2 && a[0] == "--live-pins") return LivePins(a[1]);
+        if (a.Length == 2 && a[0] == "--live-group") return LivePins(a[1], true);
         if (a.Length == 1 && a[0] == "--real-update") return RealUpdate();
         if (a.Length == 1 && a[0] == "--open-now") return OpenNow();
         if (a.Length == 1 && a[0] == "--taskbar") return ReadTaskbar();
@@ -41,12 +44,13 @@ internal static partial class Tests
             var own = Path.Combine(Path.GetDirectoryName(log), a.Length > 1 ? a[1] : "all");
             Environment.SetEnvironmentVariable("TASKSTACK_HOME", Path.Combine(own, "home"));
             Environment.SetEnvironmentVariable("TASKSTACK_PINNED", Path.Combine(own, "pins"));
+            Environment.SetEnvironmentVariable("TASKSTACK_TASKBAND", @"Software\TaskStackTests\" + Process.GetCurrentProcess().Id);
             using (var desk = new HiddenDesktop())
             using (var p = desk.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, string.Join(" ", a.Select(x => "\"" + x + "\""))))
             {
                 var handle = p.Handle; // keeps the exit code readable
-                bool done = p.WaitForExit(90000);
-                Console.Write(File.ReadAllText(log));
+                bool done = p.WaitForExit(180000); // usually under a minute, but all parts share the PC
+                using (var r = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) Console.Write(r.ReadToEnd()); // it may still be written to
                 if (!done) Console.WriteLine("  FAIL  timed out");
                 return done ? p.ExitCode : 1;
             }
@@ -67,6 +71,7 @@ internal static partial class Tests
         foreach (var f in Directory.GetFiles(realPins, "*.lnk")) File.Copy(f, Path.Combine(pins, Path.GetFileName(f)));
         OnlyOurFolders();
 
+        StandInPins();
         // Things started from a button carry on afterwards on this thread, as they do in the real program.
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         using (var desk = new HiddenDesktop { Folder = _out })
@@ -91,11 +96,15 @@ internal static partial class Tests
                 if (On("wheel")) Wheel(desk);
                 if (On("focus")) Focusing(desk);
                 if (On("insights")) { Tracking(); Recording(); AddingUp(); InsightScreen(desk); }
+                if (On("pins")) { PinButtons(); Progress(); Sliding(); }
+                if (On("grouping")) Grouping();
+                if (On("profiles")) { PinnedFormat(); Switching(desk); ProfileScreen(); }
                 if (On("program")) EndToEnd(desk);
                 if (part == "pictures") Pictures(desk);
             }
             catch (Exception ex) { Console.WriteLine(ex); _failed++; }
         }
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(PinnedBar.Key, false);
         Console.WriteLine($"\n{_passed} passed, {_failed} failed");
         return _failed;
     }
@@ -121,6 +130,7 @@ internal static partial class Tests
                 Console.WriteLine("  FAIL  stopped before touching real data: " + d);
                 Environment.Exit(99);
             }
+        if (PinnedBar.IsReal || !PinnedBar.Key.StartsWith(@"Software\TaskStackTests\")) { Console.WriteLine("  FAIL  stopped before touching the real taskbar"); Environment.Exit(99); }
     }
 
     private static int DummyWindow(string[] a)
@@ -312,7 +322,7 @@ internal static partial class Tests
 
         m.DeleteButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(cfg.Groups.Count == 2 && m.UndoBar.IsVisible, "delete offers undo");
-        m.UndoText.Text = "Deleted. Right-click its taskbar button to unpin it."; Shot(m, "manager-undo.png");
+        Shot(m, "manager-undo.png");
         m.UndoButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(cfg.Groups.Count == 3 && cfg.Groups[0].Name == "Games", "undo puts the group back in place");
         var flip = (System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.CheckBoxAutomationPeer(m.StackSwitch);

@@ -91,7 +91,8 @@ namespace TaskStack
         }
 
         /// <summary>Brings the icon, shortcut, pinned button and right-click menu in line with the group.</summary>
-        public static void Publish(Group g)
+        /// <param name="pins">The pinned shortcuts to update, if not those of the taskbar.</param>
+        public static void Publish(Group g, string pins = null)
         {
             var icon = WriteGroupIcon(g);
             var path = PathFor(g);
@@ -102,15 +103,29 @@ namespace TaskStack
             WriteLink(path, g, icon);
 
             // Windows pins a copy of the shortcut, so that copy needs the new icon too.
-            foreach (var pin in Ours(Store.PinnedDir, g))
+            bool redrawn = false;
+            foreach (var pin in Ours(pins ?? Store.PinnedDir, g))
             {
+                redrawn |= !Same(IconSource(pin, out _), icon);
                 WriteLink(pin, g, icon);
                 Native.SHChangeNotify(0x2000, 0x5 | 0x1000, pin, IntPtr.Zero); // SHCNE_UPDATEITEM, path, flush
             }
             foreach (var old in Directory.GetFiles(Store.Dir("Icons"), "g-" + g.Id + "-*.ico").Where(f => !Same(f, icon)))
                 try { File.Delete(old); } catch (IOException) { }
+            // The taskbar keeps showing the old picture of a pinned shortcut that changed, until it's told to look at all icons again.
+            if (redrawn && pins == null) RedrawTaskbar();
             WriteJumpList(g);
         }
+
+        internal static Action RedrawTaskbar = () =>
+        {
+            if (!PinnedBar.IsReal) return;
+            TellTaskbar();
+            // Right after a shortcut changed, the taskbar may not have read it again yet and redraws the old picture.
+            _again.Change(1500, System.Threading.Timeout.Infinite);
+        };
+        private static void TellTaskbar() => Native.SHChangeNotify(0x08000000, 0, null, IntPtr.Zero); // SHCNE_ASSOCCHANGED
+        private static readonly System.Threading.Timer _again = new System.Threading.Timer(_ => TellTaskbar());
 
         public static void Unpublish(Group g)
         {
@@ -124,12 +139,30 @@ namespace TaskStack
         }
 
         public static string ShortcutOf(Group g) => Ours(Store.Dir("Shortcuts"), g).FirstOrDefault();
+        public static string[] PinsOf(Group g) => Ours(Store.PinnedDir, g).ToArray();
+        public static string PinOf(Group g) => PinsOf(g).FirstOrDefault();
         public static bool IsPinned(Group g) => Ours(Store.PinnedDir, g).Any();
 
         private static IEnumerable<string> Ours(string dir, Group g) =>
             Directory.Exists(dir) ? Directory.GetFiles(dir, "*.lnk").Where(f => Read(f)?.AppId == g.AppId) : Enumerable.Empty<string>();
 
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Makes a shortcut that opens an app.</summary>
+        public static void WriteFor(Member m, string file)
+        {
+            var link = (Native.IShellLinkW)new Native.ShellLink();
+            try
+            {
+                link.SetPath(m.Launch);
+                if (m.Args != null) link.SetArguments(m.Args);
+                if (File.Exists(m.Launch)) link.SetWorkingDirectory(Path.GetDirectoryName(m.Launch));
+                // The app's windows say which button they belong to, if they have an id of their own.
+                if (m.AppId != null) { var props = (Native.IPropertyStore)link; Native.WriteString(props, Native.PKEY_AppUserModel_ID, m.AppId); Marshal.ThrowExceptionForHR(props.Commit()); }
+                Marshal.ThrowExceptionForHR(((Native.IPersistFile)link).Save(file, true));
+            }
+            finally { Marshal.ReleaseComObject(link); }
+        }
 
         private static void WriteLink(string file, Group g, string icon)
         {

@@ -51,7 +51,9 @@ namespace TaskStack
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Open TaskStack", null, (s, e) => ShowManager(null));
             var endFocus = menu.Items.Add("End focus", null, (s, e) => EndFocus());
-            menu.Opening += (s, e) => endFocus.Visible = Focus.Group != null;
+            var profiles = new Forms.ToolStripMenuItem("Profile");
+            menu.Items.Add(profiles);
+            menu.Opening += (s, e) => { endFocus.Visible = Focus.Group != null; ListProfiles(profiles); };
             menu.Items.Add("Quit and unstack windows", null, (s, e) => Shutdown());
             _tray = new Forms.NotifyIcon
             {
@@ -64,6 +66,7 @@ namespace TaskStack
             if (Store.LoadProblem != null) MessageBox.Show(Store.LoadProblem, "TaskStack");
             Run(args);
             RefreshIconsSoon();
+            Shortcuts.RedrawTaskbar(); // in case a group changed while the taskbar kept an old picture of it
             // Once things have settled down after signing in, then a few times a day.
             _updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             _updateTimer.Tick += async (s, e) =>
@@ -119,6 +122,172 @@ namespace TaskStack
             if (front != IntPtr.Zero && Native.IsIconic(front)) front = IntPtr.Zero;
             Focus.End(front);
             if (front != IntPtr.Zero) WindowTools.Activate(front);
+        }
+
+        // ---- profiles ----
+
+        /// <summary>True from the moment a switch starts until the taskbar is back.</summary>
+        internal bool Switching { get; private set; }
+        internal static bool IsProfileTrouble(Exception ex) => ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException
+            || ex is InvalidDataException || ex is InvalidOperationException || ex is Win32Exception || ex is ArgumentException || ex is System.Runtime.InteropServices.COMException;
+
+        private void ListProfiles(Forms.ToolStripMenuItem menu)
+        {
+            menu.Visible = Config.Profiles.Count > 1;
+            menu.Enabled = !Switching;
+            menu.DropDownItems.Clear();
+            foreach (var p in Config.Profiles)
+            {
+                var item = new Forms.ToolStripMenuItem(p.Label.Replace("&", "&&")) { Checked = p.Id == Config.Profile };
+                // From the dispatcher, so what follows the wait runs on this thread again.
+                item.Click += (s, e) => Dispatcher.InvokeAsync(async () =>
+                {
+                    var trouble = await SwitchTo(p);
+                    if (trouble != null) MessageBox.Show(trouble, "TaskStack");
+                });
+                menu.DropDownItems.Add(item);
+            }
+        }
+
+        /// <summary>
+        /// Makes a profile that starts as a copy of the taskbar in use, and uses it from now on. What was in use
+        /// stays behind as it is. The taskbar looks the same, so nothing has to be restarted.
+        /// </summary>
+        internal Profile NewProfile()
+        {
+            _manager?.Flush();
+            var now = PinnedBar.Read();
+            var was = Config.Profiles.FirstOrDefault(p => p.Id == Config.Profile) ?? Profile.Create("My taskbar");
+            int n = Math.Max(2, Config.Profiles.Count + 1);
+            while (Config.Profiles.Any(p => p.Name == "Profile " + n)) n++;
+            var made = Profile.Create("Profile " + n);
+            now.Save(was.Id);
+            now.Save(made.Id);
+            was.Groups = Store.Clone(Config).Groups; // a copy: from here on they change separately
+            if (Config.Profiles.Count == 0) Config.Profiles.Add(was);
+            Config.Profiles.Add(made);
+            Config.Profile = made.Id;
+            SaveConfig();
+            return made;
+        }
+
+        internal void DeleteProfile(Profile p)
+        {
+            if (p.Id == Config.Profile) return;
+            Config.Profiles.Remove(p);
+            SaveConfig();
+            PinnedBar.Forget(p.Id);
+        }
+
+        /// <summary>
+        /// Puts another profile's groups and pinned icons on the taskbar. The one in use is saved first, with
+        /// everything that was changed since. Returns what went wrong, or null.
+        /// </summary>
+        internal async System.Threading.Tasks.Task<string> SwitchTo(Profile to)
+        {
+            if (Switching || to.Id == Config.Profile || !Config.Profiles.Contains(to)) return null;
+            if (Shell.Obstacle() is string why) return why;
+            Switching = true;
+            if (_manager != null) _manager.IsEnabled = false;
+            var from = Config.Profiles.First(p => p.Id == Config.Profile);
+            var old = Config.Groups;
+            PinnedBar now = null;
+            bool moved = false;
+            void Try(Action a) { try { a(); } catch (Exception ex) when (IsProfileTrouble(ex)) { Log(ex); } }
+            try
+            {
+                _manager?.Flush();
+                _flyout?.Dismiss();
+                _layout?.Stop();
+                EndFocus();
+                now = PinnedBar.Read();
+                now.Save(from.Id);
+                PinnedBar.Of(to.Id); // complain now if it can't be used
+                // Its buttons may point at icons that were redrawn while it wasn't in use.
+                foreach (var g in to.Groups) Shortcuts.Publish(g, PinnedBar.PinsOf(to.Id));
+                var next = PinnedBar.Of(to.Id);
+                var folders = Shell.OpenFolders();
+
+                moved = true;
+                Use(to, from, to.Groups, old);
+                Stacker.Refresh(); // before Explorer looks at the windows
+                bool back = await System.Threading.Tasks.Task.Run(() => { next.Put(); return Shell.Restart(() => { try { next.Put(); } catch (Exception ex) when (IsProfileTrouble(ex)) { Log(ex); } }); }); // again, in case Explorer changed something on its way out
+
+                // The switch has happened. What's left is tidying up, and no reason to undo it.
+                foreach (var g in old.Where(g => Config.Find(g.Id) == null)) Try(() => Shortcuts.Unpublish(g));
+                Shell.Reopen(folders);
+                return back ? null : "The switch is done, but the taskbar hasn’t come back. Press Ctrl+Shift+Esc, choose File, Run new task, and type explorer.";
+            }
+            catch (Exception ex) when (IsProfileTrouble(ex))
+            {
+                Log(ex);
+                var said = "The profile wasn’t switched. " + ex.Message;
+                try
+                {
+                    if (moved) { Use(from, to, old, Config.Groups); Stacker.Refresh(); now.Put(); }
+                }
+                catch (Exception again) when (IsProfileTrouble(again)) { Log(again); said += "\n\nNot everything could be put back either: " + again.Message + "\n\nA copy of your taskbar is in " + PinnedBar.Folder(from.Id); }
+                // Getting the new groups ready may have replaced icons that the old buttons use.
+                foreach (var g in old) Try(() => Shortcuts.Publish(g));
+                foreach (var g in (to.Groups ?? old).Where(g => Config.Find(g.Id) == null)) Try(() => Shortcuts.Unpublish(g));
+                return said;
+            }
+            finally
+            {
+                Switching = false;
+                if (_manager != null) { _manager.IsEnabled = true; _manager.Reload(); }
+                _badges?.Refresh();
+            }
+        }
+
+        /// <summary>The taskbar as it was before the last change made for a deleted group.</summary>
+        internal const string LastBar = "000000000000";
+        internal const string NotBack = "The taskbar hasn\u2019t come back. Press Ctrl+Shift+Esc, choose File, Run new task, and type explorer.";
+
+        /// <summary>
+        /// Puts a changed taskbar in place, which takes a restart of Explorer. If that can't be done, the old
+        /// one is put back and the reason is thrown. False if it's done but the taskbar doesn't come back.
+        /// </summary>
+        internal async System.Threading.Tasks.Task<bool> PutBar(PinnedBar from, PinnedBar to)
+        {
+            if (Shell.Obstacle() is string why) throw new IOException(why);
+            Switching = true;
+            if (_manager != null) _manager.IsEnabled = false;
+            try
+            {
+                _flyout?.Dismiss();
+                from.Save(LastBar);
+                var folders = Shell.OpenFolders();
+                System.Threading.Tasks.Task<bool> Show(PinnedBar bar) => System.Threading.Tasks.Task.Run(() => { bar.Put(); return Shell.Restart(() => { try { bar.Put(); } catch (Exception ex) when (IsProfileTrouble(ex)) { Log(ex); } }); });
+                bool back;
+                try { back = await Show(to); }
+                catch (Exception ex) when (IsProfileTrouble(ex)) { from.Put(); throw; }
+                // Explorer throws out what it doesn't like without a word. Nobody should lose an icon that way.
+                var dropped = back ? Pins.Dropped(from, to, PinnedBar.Read()) : new System.Collections.Generic.List<string>();
+                if (dropped.Count > 0) back = await Show(from);
+                Shell.Reopen(folders);
+                if (dropped.Count > 0)
+                {
+                    Log(new IOException("Explorer dropped " + string.Join(", ", dropped)));
+                    throw new IOException("Windows didn\u2019t accept the new icons, so your old taskbar was put back." + (back ? "" : " " + NotBack));
+                }
+                return back;
+            }
+            finally
+            {
+                Switching = false;
+                if (_manager != null) _manager.IsEnabled = true;
+                _badges?.Refresh();
+            }
+        }
+
+        private void Use(Profile p, Profile instead, System.Collections.Generic.List<Group> groups, System.Collections.Generic.List<Group> others)
+        {
+            instead.Groups = others;
+            p.Groups = null;
+            Config.Groups = groups;
+            Config.Profile = p.Id;
+            SaveConfig();
         }
 
         private IntPtr FrontOf(Group g)
@@ -195,9 +364,22 @@ namespace TaskStack
                 case "--focus" when group != null: ToggleFocus(group); return;
                 case "--launch" when group != null && a.Length > 2 && int.TryParse(a[2], out int i) && i >= 0 && i < group.Members.Count:
                     Open(group.Members[i], false); return;
+                case "--group" when a.Length > 1 && Config.Groups.Count > 0 && Shortcuts.IsPinned(new Group { Id = a[1] }):
+                    if (Confirm("This group was deleted, so its button doesn\u2019t open anything.\n\nRemove it? The taskbar disappears for a few seconds while Windows reloads it.")) TakeOff(a[1]);
+                    return;
                 default: ShowManager(group?.Id); return;
             }
         }
+
+        /// <summary>Removes the button of a group that no longer exists.</summary>
+        internal async void TakeOff(string id)
+        {
+            if (Switching) return;
+            try { var c = Pins.Replace(new Group { Id = id }, false); await PutBar(c.Before, c.After); }
+            catch (Exception ex) when (IsProfileTrouble(ex)) { Log(ex); Tell("The button is still there. " + ex.Message + "\n\nYou can also right-click it and choose Unpin from taskbar."); }
+        }
+        internal Action<string> Tell = text => MessageBox.Show(text, "TaskStack");
+        internal Func<string, bool> Confirm = text => MessageBox.Show(text, "TaskStack", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
 
         public void ShowManager(string groupId)
         {
@@ -246,6 +428,7 @@ namespace TaskStack
         private Member _dragApp, _ontoApp;
         private string _onto; // the button _ontoApp was looked up for
         private DragLabel _label;
+        private DropLine _line;
 
         private void OnDrag(TaskbarDrag d)
         {
@@ -261,10 +444,12 @@ namespace TaskStack
             if (_dragged != d.Button)
             {
                 EndDrag(0);
+                _offer?.Close();
                 _dragged = d.Button;
                 _dragApp = _ontoApp = null; _onto = null;
                 _label = new DragLabel { Glyph = null, Text = Hint(d) };
                 _label.Show();
+                _line = new DropLine();
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
                 {
                     if (_dragged != d.Button) return;
@@ -276,11 +461,13 @@ namespace TaskStack
             if (d.Onto != null && d.Onto.AppId != _onto) { _onto = d.Onto.AppId; _ontoApp = Catalog.FromButton(d.Onto, Stacker.OriginalAppId); }
             _label.Text = g != null ? "Add to " + g.Name : d.Onto != null ? "Make a group with " + (_ontoApp?.Name ?? "this app") : Hint(d);
             _label.MoveTo(d.At);
+            if (g == null && d.Onto != null && d.State == DragState.Moving) _line.At(d.Onto.Rect, true);
+            else _line.At(g == null && d.State == DragState.Moving ? d.Line : null);
             if (d.State != DragState.Dropped) return;
             if (g == null && d.Onto == null) { EndDrag(0); return; }
 
             var app = _dragApp ?? Catalog.FromButton(d.Button, Stacker.OriginalAppId);
-            if (g == null) { DropOnApp(app, _ontoApp); return; }
+            if (g == null) { DropOnApp(app, _ontoApp, d); return; }
             if (app == null) _label.Text = "TaskStack can\u2019t tell which app that is. Right-click the group, choose Edit group, then Add apps.";
             else if (!AddTo(g, app)) _label.Text = app.Name + " is already in " + g.Name + ".";
             else
@@ -291,32 +478,85 @@ namespace TaskStack
             EndDrag(app == null ? 6000 : 3000);
         }
 
-        private static string Hint(TaskbarDrag d) => d.Left ? "Drop on a group or another app" : "Drop on a group";
+        private static string Hint(TaskbarDrag d) => d.Sliding ? "Move here, or drop on a group or app" : d.Left ? "Drop on a group or another app" : "Drop on a group";
 
-        private void DropOnApp(Member app, Member onto)
+        private OfferWindow _offer;
+        private DragLabel _note;
+
+        private void DropOnApp(Member app, Member onto, TaskbarDrag d)
         {
-            if (app == null || onto == null) _label.Text = "TaskStack can\u2019t tell which app " + (app == null ? "you dragged" : "you dropped it on") + ". Open TaskStack and choose New group instead.";
-            else if (app.SameAs(onto)) { EndDrag(0); return; }
-            else
+            if (app == null || onto == null)
             {
-                var g = MakeGroup(onto, app);
-                _label.Glyph = Icons.ForGroup(g, 48);
-                _label.Text = "Made the group \u201C" + g.Name + "\u201D. In the folder that opens, right-click its shortcut and choose Pin to taskbar.";
+                if (d.Move != null) { EndDrag(0); d.Move(); return; } // it can still be moved
+                _label.Text = "TaskStack can\u2019t tell which app " + (app == null ? "you dragged" : "you dropped it on") + ". Open TaskStack and choose New group instead.";
+                EndDrag(8000);
+                return;
             }
-            EndDrag(8000);
+            EndDrag(0);
+            if (app.SameAs(onto)) { d.Move?.Invoke(); return; }
+            if (Switching) return;
+            var g = Group.Create(onto.Name + " and " + app.Name);
+            g.Members.Add(onto);
+            g.Members.Add(app);
+            var profile = Config.Profiles.FirstOrDefault(p => p.Id == Config.Profile);
+            _offer = new OfferWindow(g, profile?.Label, d.Onto, Shell.ByHand(), async () => await MakeGroup(g, d), d.Move);
+            _offer.Closed += (s, e) => { if (_offer == s) _offer = null; };
+            _offer.Show();
         }
 
-        /// <summary>Makes a group of two apps and shows its shortcut, ready to be pinned.</summary>
-        private Group MakeGroup(Member first, Member second)
+        /// <summary>
+        /// Makes a group of two apps and puts its button in place of theirs. It becomes part of the profile in
+        /// use. If the taskbar can't be changed there's no group either, except where only the user can pin it.
+        /// </summary>
+        internal async System.Threading.Tasks.Task MakeGroup(Group g, TaskbarDrag d)
         {
-            var g = Group.Create(first.Name + " and " + second.Name);
-            g.Members.Add(Catalog.Adopt(first));
-            g.Members.Add(Catalog.Adopt(second));
-            Config.Groups.Add(g);
-            SaveConfig();
-            _manager?.Updated(g);
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() => { Publish(g); Stacker.Refresh(); ShowShortcut(g); }));
-            return g;
+            if (Switching) return;
+            bool byHand = Shell.ByHand();
+            Pins.Change pins = null;
+            try
+            {
+                if (!byHand)
+                {
+                    if (Shell.Obstacle() is string why) throw new IOException(why);
+                    Note("Making the group. The taskbar will be back in a few seconds.", null, d.At, 60000);
+                    await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background); // let that be seen first
+                    if (Switching) { _note?.Close(); return; }
+                }
+                for (int i = 0; i < g.Members.Count; i++) g.Members[i] = Catalog.Adopt(g.Members[i]);
+                Config.Groups.Add(g);
+                SaveConfig();
+                Publish(g);
+                Stacker.Refresh(); // before Explorer looks at the windows
+                bool back = true;
+                if (!byHand)
+                {
+                    pins = Pins.Gather(g, d.Onto, d.Button);
+                    back = await PutBar(pins.Before, pins.After);
+                    // Its profile's copy of the taskbar is saved when another one is chosen, but the group should be safe from now on.
+                    if (Config.Profile != null) try { PinnedBar.Read().Save(Config.Profile); } catch (Exception ex) when (IsProfileTrouble(ex)) { Log(ex); }
+                }
+                _manager?.Updated(g);
+                Note(!back ? NotBack : "Made the group \u201C" + g.Name + "\u201D." + (byHand ? " In the folder that opens, right-click its shortcut and choose Pin to taskbar." : " Click its button to open it, or right-click it to edit it."), Icons.ForGroup(g, 48), d.At, 8000);
+                if (byHand) ShowShortcut(g);
+            }
+            catch (Exception ex) when (IsProfileTrouble(ex))
+            {
+                Log(ex);
+                pins?.Forget();
+                if (Config.Groups.Remove(g)) { SaveConfig(); Shortcuts.Unpublish(g); Stacker.Refresh(); }
+                Note("The group wasn\u2019t made. " + ex.Message, null, d.At, 10000);
+            }
+        }
+
+        /// <summary>Shows a message where the drag ended, in place of the one before it.</summary>
+        private void Note(string text, System.Windows.Media.ImageSource glyph, Native.POINT at, int ms)
+        {
+            _note?.Close();
+            var n = _note = new DragLabel { Glyph = glyph, Text = text };
+            n.Closed += (s, e) => { if (_note == n) _note = null; };
+            n.Show();
+            n.MoveTo(at);
+            n.CloseAfter(ms);
         }
 
         /// <summary>Opens the folder with the group's shortcut selected, as only the user can pin it.</summary>
@@ -331,7 +571,8 @@ namespace TaskStack
         private void EndDrag(int ms)
         {
             if (_label != null) { if (ms == 0) _label.Close(); else _label.CloseAfter(ms); }
-            _label = null; _dragged = null;
+            _line?.Close();
+            _label = null; _line = null; _dragged = null;
         }
 
         /// <summary>Adds an app to a group and updates everything that shows it. False if it's there already.</summary>

@@ -13,7 +13,7 @@ namespace TaskStack
         private readonly List<IntPtr> _hidden = new List<IntPtr>(); // front-most first
         private readonly Native.WinEventProc _callback; // must stay referenced while hooked
         private readonly IntPtr _hook;
-        private readonly DispatcherTimer _tidy = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        private readonly DispatcherTimer _tidy = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         private int _since; // when windows were last minimised here
 
         /// <summary>The group that has the screen to itself, or null.</summary>
@@ -56,12 +56,19 @@ namespace TaskStack
             Show(back);
             // Each program shows its window in its own time, so the order has to be put right afterwards.
             _order = new[] { front }.Concat(back).Where(h => h != IntPtr.Zero).ToList();
+            _front = front; _looks = 0;
             _tidy.Stop(); _tidy.Start();
         }
         private List<IntPtr> _order;
+        private IntPtr _front;
+        private int _looks;
 
         private void Tidy()
         {
+            // A window that was in front when Focus started takes the front again as it comes back, though it's
+            // told not to, and it does so after the right one was put there.
+            if (_front != IntPtr.Zero && WindowTools.InFront() is IntPtr now && now != _front && _order.Contains(now)) WindowTools.Activate(_front);
+            if (++_looks < 6) return;
             _tidy.Stop();
             var there = _order.Where(h => Native.IsWindow(h) && !Native.IsIconic(h)).ToList();
             for (int i = 1; i < there.Count; i++) Native.SetWindowPos(there[i], there[i - 1], 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x4000); // only the order, no focus, don't wait

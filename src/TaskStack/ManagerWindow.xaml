@@ -18,7 +18,8 @@
                 </StackPanel>
             </CheckBox>
             <Button x:Name="SettingsButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Style="{StaticResource Quiet}" Margin="2,0,16,14" Content="Settings"/>
-            <Button x:Name="InsightsButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Style="{StaticResource Quiet}" Margin="2,8,16,0" Content="Work insights"/>
+            <Button x:Name="InsightsButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Style="{StaticResource Quiet}" Margin="2,0,16,0" Content="Work insights"/>
+            <Button x:Name="ProfilesButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Style="{StaticResource Quiet}" Margin="2,8,16,0" Content="Profiles"/>
             <Border x:Name="UndoBar" DockPanel.Dock="Bottom" Background="{DynamicResource Hover}" Margin="16,8,16,0" Padding="12,4,4,4" Visibility="Collapsed">
                 <DockPanel>
                     <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Undo" FontWeight="SemiBold" Padding="10,4"/>

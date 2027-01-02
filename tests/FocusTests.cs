@@ -35,6 +35,10 @@ internal static partial class Tests
         Click(f.EndFocus); Check(Until(() => Up(talk, big, plain)) && Down(small), "End focus brings back exactly those");
         Check(Until(() => Native.IsZoomed(big)) && !Native.IsZoomed(plain), "a maximized one is maximized again"); Until(() => Order() == before); Check(before.Split(',').Length == 3 && Order() == before, "in the order they were (" + before + " / " + Order() + ")");
         Check(app.Focus.Group == null && app.Focus.Hidden == 0, "and nothing is remembered");
+        // A window that comes back may push itself to the front. The group's window must get it back; a click on anything else must not be undone.
+        var inFront = WindowTools.InFront; app.Focus.Start(work); Until(() => Down(talk, big, plain)); went.Clear(); app.EndFocus(); var first = went.Single(); WindowTools.InFront = () => went.Count < 2 ? talk : first; Until(() => went.Count > 1); Pump(400);
+        Check((first == ed1 || first == ed2) && went.Count == 2 && went[1] == first, "a window that pushes itself to the front is put back behind the group's, once");
+        app.Focus.Start(work); Until(() => Down(talk, big, plain)); went.Clear(); WindowTools.InFront = () => small; app.EndFocus(); Pump(500); Check(went.Count == 1, "a window that Focus never minimized may stay in front"); WindowTools.InFront = inFront; Until(() => Up(talk, big, plain)); went.Clear();
         WindowTools.Close(late); Wait(() => !Native.IsWindow(late));
 
         app.Run(new[] { "--focus", work.Id }); Check(Until(() => Down(talk, big, plain)), "the right-click menu does the same");

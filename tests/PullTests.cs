@@ -111,9 +111,12 @@ internal static partial class Tests
         Press(app2); Mouse(Move, 220, 460); Mouse(Move, 124, 520); Pump(400);
         var name = Catalog.FromButton(app1, Native.GetWindowAppId).Name; var other = Catalog.FromButton(app2, Native.GetWindowAppId).Name;
         Check(Label().Text == "Make a group with " + name, "over another app it offers a new group: " + Label().Text); Shot(Label(), "pull-offer.png");
-        l = Label(); Mouse(Up, 124, 520); Pump(1200);
+        // As on Windows 11, where only the user can pin something.
+        Shell.ByHand = () => true; OfferWindow.CalledOff = w => false; OfferWindow Offer() => (OfferWindow)Private("_offer");
+        Mouse(Up, 124, 520); Pump(300); Check(Offer()?.IsVisible == true && !Offer().MoveButton.IsVisible && Offer().About.Text == "You can pin its button in the next step." && cfg.Groups.Count == 1, "letting go asks first; an icon that was pulled off isn't moved"); Shot(Offer(), "pull-ask.png");
+        Offer().MakeButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Pump(1200); l = (DragLabel)Private("_note");
         var made = cfg.Groups.LastOrDefault();
-        Check(cfg.Groups.Count == 2 && made.Name == name + " and " + other && made.Members.Count == 2 && made.Members[0].Exe == self && made.Members[1].Exe == notepad && made.StackWindows, "letting go makes a group of the two: " + made.Name);
+        Check(cfg.Groups.Count == 2 && made.Name == name + " and " + other && made.Members.Count == 2 && made.Members[0].Exe == self && made.Members[1].Exe == notepad && made.StackWindows, "saying yes makes a group of the two: " + made.Name);
         Check(l.Text.StartsWith("Made the group \u201C" + made.Name), "the label says what to do next"); Shot(l, "pull-made.png");
         Until(() => shown.Count > 0);
         Check(shown.Count == 1 && shown[0] == Shortcuts.ShortcutOf(made) && File.Exists(shown[0]), "its shortcut is shown, ready to pin");

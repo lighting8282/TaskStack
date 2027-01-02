@@ -64,9 +64,10 @@ internal static partial class Tests
             // Icons 0, 1, 2 and 4 are apps; 3 is a group.
             var area = new Native.RECT { Left = LiveX, Top = LiveY, Right = LiveX + 6 * LiveW, Bottom = LiveY + 40 };
             var icons = Enumerable.Range(0, 5).Select(i => new TaskbarButton { AppId = i == 3 ? Group.AppIdPrefix + "live" : "app" + i, Name = "app" + i, Bar = area, Rect = new Native.RECT { Left = LiveX + i * LiveW, Top = LiveY, Right = LiveX + (i + 1) * LiveW, Bottom = LiveY + 40 } }).ToList();
-            int panels = 0; waits.Clear(); var drags = new List<TaskbarDrag>();
+            int panels = 0, reads = 0; waits.Clear(); var drags = new List<TaskbarDrag>();
             TaskbarClicks clicks = null;
-            clicks = new TaskbarClicks((id, n) => { panels++; clicks.Release(n); }) { IsBar = h => h == hwnd, ButtonsOf = h => icons, Dragged = d => { lock (drags) drags.Add(d); } };
+            clicks = new TaskbarClicks((id, n) => { panels++; clicks.Release(n); }) { IsBar = h => h == hwnd, ButtonsOf = h => reads++ < 2 ? throw new TimeoutException() : icons, // Windows may be slow at first
+                Dragged = d => { lock (drags) drags.Add(d); } };
             var g = Group.Create("live"); g.Id = "live"; clicks.Watch(new[] { g });
 
             void To(int x, int y, bool onBar)
@@ -108,15 +109,37 @@ internal static partial class Tests
             Check(clean == 6, $"clicks on apps arrive once each, when let go ({clean} of 6)");
             To(Mid(0), MidY, true); Btn(LD); Btn(LU); Btn(LD); Btn(LU); Check(Got().Count(x => x.StartsWith("up")) == 2, "a double click arrives as two");
 
-            int moved = 0;
-            for (int i = 0; i < 6; i++)
+            int moved = 0; var places = new[] { (0, 2), (1, 0), (2, 1), (4, 2), (0, 4), (4, 0) };
+            foreach (var (k, to) in places)
             {
-                int k = i % 3, dir = i < 3 ? 1 : -1, x1 = Mid(k) + dir * 70, y1 = MidY - (i % 2) * 12;
-                To(Mid(k), MidY, true); Btn(LD); Slide(Mid(k), MidY, x1, y1); Btn(LU); var t = Got();
-                bool ok = t.Length > 5 && Is(t[0], "down", k * LiveW + 24) && Is(t.Last(), "up", x1 - LiveX) && t.Skip(1).Take(t.Length - 2).All(x => x.StartsWith("drag")) && t.Count(x => x.StartsWith("down")) == 1;
-                if (ok) moved++; else Console.WriteLine("        got " + string.Join(", ", t));
+                int x1 = Mid(to) + (to > k ? 17 : -17), y1 = MidY - (to % 2) * 12;
+                To(Mid(k), MidY, true); Btn(LD); Slide(Mid(k), MidY, x1, y1); bool early = File.ReadAllText(log) != ""; Btn(LU); Thread.Sleep(350); var t = Got(); Native.GetCursorPos(out var hand);
+                bool ok = !early && t.Length > 5 && Is(t[0], "down", k * LiveW + 24) && Is(t.Last(), "up", to * LiveW + 24) && t.Skip(1).Take(t.Length - 2).All(x => x.StartsWith("drag")) && Math.Abs(hand.X - x1) <= 3 && Math.Abs(hand.Y - y1) <= 3;
+                if (ok) moved++; else Console.WriteLine("        got " + string.Join(", ", t) + "; pointer " + hand.X + "," + hand.Y + " instead of " + x1 + "," + y1);
             }
-            Check(moved == 6, $"sideways drags arrive whole, from the icon to where they end ({moved} of 6)");
+            Check(moved == 6, $"dragging an app along the taskbar moves it to the place where it's let go ({moved} of 6)");
+
+            int into = 0;
+            foreach (var k in new[] { 0, 2, 4, 1, 4, 2 })
+            {
+                lock (drags) drags.Clear();
+                To(Mid(k), MidY, true); Btn(LD); Slide(Mid(k), MidY, Mid(3) + (k < 3 ? -12 : 12), MidY); Btn(LU); Thread.Sleep(200); var t = Got(); TaskbarDrag last; lock (drags) last = drags.LastOrDefault();
+                if (t.Length == 0 && last?.State == DragState.Dropped && last.Target == g.AppId && last.Sliding && last.Button.AppId == "app" + k) into++; else Console.WriteLine("        got " + string.Join(", ", t) + " / " + last?.State + " " + last?.Target);
+            }
+            Check(into == 6, $"dragging it straight onto a group puts it in the group ({into} of 6)");
+
+            int onto = 0; clicks.Dragged = d => { lock (drags) drags.Add(d); };
+            foreach (var (k, to) in new[] { (0, 2), (4, 1), (1, 0), (2, 4), (0, 4), (4, 2), (2, 1), (1, 2) })
+            {
+                lock (drags) drags.Clear();
+                To(Mid(k), MidY, true); Thread.Sleep(150); /* back from elsewhere: TaskStack looks every 60 ms */ Btn(LD); Slide(Mid(k), MidY, Mid(to) + 6, MidY); Btn(LU); Thread.Sleep(200); var t = Got(); TaskbarDrag last; lock (drags) last = drags.LastOrDefault();
+                bool asked2 = t.Length == 0 && last?.State == DragState.Dropped && last.Onto?.AppId == "app" + to && last.Button.AppId == "app" + k && last.Move != null;
+                // "Just move it here", chosen with the pointer already off the taskbar.
+                To(Mid(to), MidY - 90, false); Thread.Sleep(150); Got(); last?.Move?.Invoke(); Thread.Sleep(450); t = Got();
+                if (asked2 && t.Length > 4 && Is(t[0], "down", k * LiveW + 24) && Is(t.Last(), "up", to * LiveW + 24)) onto++; else Console.WriteLine("        got " + string.Join(", ", t) + " / " + last?.State + " " + last?.Onto?.AppId);
+            }
+            Check(onto == 8, $"dropping it on another app asks first, and it can still be moved there ({onto} of 8)");
+            To(Mid(0), MidY, true); Thread.Sleep(150);
 
             int pulled = 0;
             for (int i = 0; i < 3; i++)

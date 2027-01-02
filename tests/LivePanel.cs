@@ -65,7 +65,9 @@ internal static partial class Tests
             Native.POINT TileAt(string name) => Mid(() => Descendants(((FlyoutWindow)typeof(App).GetField("_flyout", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app)).Tiles).OfType<Button>().First(b => ((Tile)b.DataContext).Name == name));
             string Order() => Ui(() => string.Join(",", g.Members.Select(m => m.Name)));
             var group = new Native.POINT { X = LiveX + 3 * LiveW + 24, Y = LiveY + 20 }; var beside = new Native.POINT { X = LiveX + 5 * LiveW + 24, Y = LiveY + 20 };
-            bool Open() { To(beside.X, beside.Y); Thread.Sleep(250); To(group.X, group.Y); Thread.Sleep(120); Click(group); bool up = Till(() => Panel() != null); Thread.Sleep(250); return up && Till(() => Ui(() => Panel().IsActive)); }
+            bool Open() { To(beside.X, beside.Y); Thread.Sleep(250); To(group.X, group.Y); Thread.Sleep(120); Click(group); bool up = Till(() => Panel() != null); Thread.Sleep(250); if (up && Till(() => Ui(() => Panel()?.IsActive == true))) return true;
+                // Say who's in the way: someone using the PC looks like a fault otherwise.
+                var w = Native.GetForegroundWindow(); var c = new System.Text.StringBuilder(64); Native.GetClassName(w, c, 64); Native.GetCursorPos(out var at); Console.WriteLine("        the panel " + (up ? "opened but lost the focus" : "didn't open") + "; in front: " + (w == one ? "one" : w == two ? "two" : w == three ? "three" : w == outside ? "outside" : c.ToString()) + "; pointer " + (at.X == group.X && at.Y == group.Y ? "where it was put" : "moved by someone")); return false; }
             To(beside.X, beside.Y); Thread.Sleep(700);
 
             Check(Open(), "a click opens the real panel, with the focus");
@@ -95,6 +97,14 @@ internal static partial class Tests
             Check(Till(() => Native.IsIconic(outside)) && !Native.IsIconic(one) && Till(() => new[] { one, two, three }.Contains(Native.GetForegroundWindow())) && Till(() => Panel() == null), "Focus minimizes the window outside the group and puts the group in front");
             Check(Ui(() => app.Insights.What(Native.GetForegroundWindow()))?.FocusId == g.Id, "Work insights would see the group, with Focus on"); var kept = Native.GetForegroundWindow();
             Check(Open(), "the panel opens to end it"); Click(Mid(() => app.Flyout.EndFocus)); Thread.Sleep(600); Check(!Native.IsIconic(outside) && Native.GetForegroundWindow() == kept, "End focus brings it back behind the window in use");
+
+            // The usual way to start: from another program's window. That one tries to take the front again when it comes back.
+            int right = 0; for (int i = 0; i < 3; i++)
+            {
+                WindowTools.Activate(outside); Till(() => Native.GetForegroundWindow() == outside); if (!Open()) continue; Click(Mid(() => app.Flyout.FocusButton)); Till(() => Native.IsIconic(outside)); Thread.Sleep(600); kept = Native.GetForegroundWindow();
+                if (!Open()) continue; Click(Mid(() => app.Flyout.EndFocus)); Thread.Sleep(600); if (kept != outside && !Native.IsIconic(outside) && Native.GetForegroundWindow() == kept) right++;
+            }
+            Check(right == 3, "and so it does when Focus was started from that window (" + right + " of 3)");
 
             // Does Windows really tell us about flashing?
             var idle = new[] { one, two, three }.First(h => h != Native.GetForegroundWindow()); var fl = new FLASHWINFO { Size = (uint)Marshal.SizeOf<FLASHWINFO>(), Window = idle, Flags = 3, Count = 2 }; FlashWindowEx(ref fl);

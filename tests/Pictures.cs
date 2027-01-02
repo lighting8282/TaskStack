@@ -54,7 +54,10 @@ internal static partial class Tests
         double iw = shot.PixelWidth / 2.0, ih = shot.PixelHeight / 2.0; v = new DrawingVisual();
         using (var dc = v.RenderOpen()) { dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2B, 0x3A, 0x4A)), null, new Rect(0, 0, iw, ih + 36)); dc.DrawText(new FormattedText("Sample data, made up for this picture", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 14, white, 2), new Point(24, 8)); dc.DrawImage(shot, new Rect(0, 36, iw, ih)); }
         Save(v, iw, ih + 36, "insights.png");
-        app.Config.Insights = false; foreach (var g in gs) Shortcuts.Unpublish(g); InsightLog.DeleteAll(); app.Focus.Dispose(); app.Stacker.Dispose();
+        // Two profiles.
+        app.Config.Insights = false; foreach (var pin in Directory.GetFiles(Store.PinnedDir)) File.Delete(pin); StandInShell(new List<string>()); PinnedBar Bar(int n) { var x = new PinnedBar { Order = PinnedBar.Items(RealBar("Favorites"), 1).Take(n).SelectMany(i => i).Concat(new byte[] { 0xFF }).ToArray(), Resolve = PinnedBar.Items(RealBar("FavoritesResolve"), 0).Take(n).SelectMany(i => i).ToArray() }; return x; }
+        Bar(12).Put(); app.NewProfile(); app.Config.Profiles[0].Name = "Work"; app.Config.Profiles[1].Name = "Study"; app.Config.Groups.RemoveAt(0); Bar(9).Put(); var profilesWin = new ProfilesWindow(app); profilesWin.Show(); System.Windows.Input.Keyboard.ClearFocus(); Pump(300); Sharp(profilesWin, "profiles.png"); profilesWin.Close();
+        foreach (var g in gs) Shortcuts.Unpublish(g); InsightLog.DeleteAll(); app.Focus.Dispose(); app.Stacker.Dispose();
         _passed++;
     }
 
